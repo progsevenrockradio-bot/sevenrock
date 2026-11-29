@@ -45,6 +45,33 @@
             </div>
         @endif
 
+        {{-- ESTADO DE PUBLICACIÓN Y DESCARGA PÚBLICA --}}
+        <section class="border border-[#2b2b2b] bg-[#101012] p-5 flex flex-wrap items-center justify-between gap-4 text-xs">
+            <div class="flex flex-wrap items-center gap-4">
+                <span>
+                    Publicación:
+                    @if ($radioProgram->isCancelled())
+                        <strong class="text-[#9a9a9a]">Cancelado</strong>
+                    @elseif ($radioProgram->isApproved())
+                        <strong class="text-emerald-300">Publicado</strong>
+                    @else
+                        <strong class="text-amber-300">Pendiente de aprobación</strong>
+                    @endif
+                </span>
+                <span>
+                    Descarga pública:
+                    <strong class="{{ $radioProgram->allow_public_download ? 'text-emerald-300' : 'text-amber-300' }}">
+                        {{ $radioProgram->allow_public_download ? 'Habilitada' : 'Deshabilitada' }}
+                    </strong>
+                </span>
+            </div>
+            @if ($radioProgram->isApproved())
+                <div class="flex flex-wrap items-center gap-2">
+                    <a href="{{ $publicShareUrl }}" target="_blank" rel="noopener" class="lucille-button text-xs">Ver ficha pública ↗</a>
+                </div>
+            @endif
+        </section>
+
         {{-- COMPARTIR Y DESCARGAR (SOLO CUANDO ESTÁ APROBADO Y PROCESADO EN R2) --}}
         @if ($canShareAndDownload)
             <section class="border border-emerald-500/30 bg-emerald-950/20 p-6 space-y-4" data-share-and-download-panel>

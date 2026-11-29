@@ -65,16 +65,43 @@
                             <img src="{{ $coverUrl }}" alt="Portada de {{ $master->nombre }}" class="h-full w-full object-cover">
                         </div>
 
-                        {{-- Botón de descarga pública (si está autorizada) --}}
-                        @if ($allowPublicDownload)
-                            <div class="mt-5">
+                        {{-- Acciones: Compartir / Copiar enlace y Descarga pública autorizada --}}
+                        <div class="mt-5 space-y-3">
+                            <button
+                                type="button"
+                                id="btnShareEpisode"
+                                onclick="shareOrCopyEpisodeLink()"
+                                class="lucille-button flex w-full items-center justify-center gap-2 text-center text-xs tracking-wider"
+                                aria-label="Compartir o copiar enlace del episodio"
+                            >
+                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
+                                Compartir / Copiar enlace
+                            </button>
+
+                            <p id="episodeShareFeedback" class="hidden text-center text-xs text-emerald-300" role="status" aria-live="polite">
+                                Enlace copiado al portapapeles.
+                            </p>
+
+                            <div id="episodeShareFallback" class="hidden">
+                                <label for="episodeCanonicalInput" class="sr-only">Enlace estable del episodio</label>
+                                <input id="episodeCanonicalInput" type="text" readonly value="{{ $episodeCanonical }}" class="lucille-product-field w-full text-xs select-all">
+                            </div>
+
+                            @if ($allowPublicDownload)
                                 <a
                                     href="{{ route('public.podcasts.download', ['programSlug' => $master->publicSlug(), 'episodeNumber' => (int) $episode->numero_episodio]) }}"
+                                    onclick="if (window.SevenRockAnalytics) window.SevenRockAnalytics.track('podcast_download_request', { episode_id: '{{ $episode->id }}', program_slug: '{{ $master->publicSlug() }}' });"
                                     class="lucille-button-solid flex w-full items-center justify-center gap-2 text-center text-xs tracking-wider"
                                 >
-                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                                     Descargar MP3
                                 </a>
+                            @endif
+                        </div>
+
+                        @if (session('download_error'))
+                            <div class="mt-4 border border-[#c32720] bg-[#151515] p-3 text-xs text-[#dcdcdc]" role="alert">
+                                {{ session('download_error') }}
                             </div>
                         @endif
                     </div>
@@ -169,4 +196,48 @@
             @endif
         </div>
     </section>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            if (window.SevenRockAnalytics) {
+                window.SevenRockAnalytics.track('podcast_episode_view', {
+                    episode_id: '{{ $episode->id }}',
+                    program_slug: '{{ $master->publicSlug() }}'
+                });
+            }
+        });
+
+        function shareOrCopyEpisodeLink() {
+            const shareUrl = @json($episodeCanonical);
+            const shareTitle = @json($master->nombre . ' #' . (int) $episode->numero_episodio . ' — ' . $episodeTitle);
+            const feedback = document.getElementById('episodeShareFeedback');
+            const fallback = document.getElementById('episodeShareFallback');
+            const input = document.getElementById('episodeCanonicalInput');
+
+            const showCopied = (msg) => {
+                if (feedback) {
+                    feedback.textContent = msg;
+                    feedback.classList.remove('hidden');
+                    setTimeout(() => feedback.classList.add('hidden'), 3500);
+                }
+            };
+
+            if (navigator.share) {
+                navigator.share({ title: shareTitle, url: shareUrl }).catch(() => {});
+                return;
+            }
+
+            if (navigator.clipboard && window.isSecureContext) {
+                navigator.clipboard.writeText(shareUrl).then(() => {
+                    showCopied('Enlace copiado al portapapeles.');
+                }).catch(() => {
+                    if (fallback) fallback.classList.remove('hidden');
+                    if (input) { input.focus(); input.select(); }
+                });
+            } else {
+                if (fallback) fallback.classList.remove('hidden');
+                if (input) { input.focus(); input.select(); }
+            }
+        }
+    </script>
 </x-layouts.site>

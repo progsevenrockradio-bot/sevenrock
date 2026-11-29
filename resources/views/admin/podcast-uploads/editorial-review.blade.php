@@ -374,16 +374,40 @@
 
         <div class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-4">
             <h2 class="font-display text-base uppercase tracking-[.12em] text-[#dcdcdc]">Ficha Pública y Descarga Web</h2>
+            @php
+                $isPubliclyPublished = $radioProgram->isApproved();
+                $publicMetrics = is_array(data_get($radioProgram->delivery_metadata, 'public_metrics'))
+                    ? data_get($radioProgram->delivery_metadata, 'public_metrics')
+                    : [];
+                $viewsCount = (int) ($publicMetrics['views_count'] ?? 0);
+                $downloadRequestsCount = (int) ($publicMetrics['download_requests_count'] ?? 0);
+            @endphp
             <div class="text-xs text-[#9a9a9a] space-y-2">
                 <p>
-                    Estado de descarga pública:
+                    Estado de publicación:
+                    @if ($radioProgram->isCancelled())
+                        <strong class="text-[#9a9a9a]">Cancelado (fuera de publicación)</strong>
+                    @elseif ($isPubliclyPublished)
+                        <strong class="text-emerald-300">Publicado</strong>
+                    @else
+                        <strong class="text-amber-300">Pendiente de aprobación</strong>
+                    @endif
+                </p>
+                <p>
+                    Descarga pública:
                     <strong class="{{ $radioProgram->allow_public_download ? 'text-emerald-300' : 'text-amber-300' }}">
-                        {{ $radioProgram->allow_public_download ? 'Habilitada' : 'Desactivada (por defecto)' }}
+                        {{ $radioProgram->allow_public_download ? 'Habilitada' : 'Deshabilitada (por defecto)' }}
                     </strong>
                 </p>
-                <p class="text-[11px]">
-                    La descarga pública permite a los oyentes descargar el MP3 final con nombre legible y carátula incrustada directamente desde R2.
-                </p>
+                @if ($isPubliclyPublished)
+                    <p class="text-[11px] text-[#b0b0b0]">
+                        Métricas de ficha: <strong>{{ $viewsCount }}</strong> visitas · <strong>{{ $downloadRequestsCount }}</strong> solicitudes de descarga <span class="text-[#7b7b7b]">(reproducciones registradas por separado en analítica)</span>.
+                    </p>
+                @else
+                    <p class="text-[11px]">
+                        La ficha pública solo será accesible para oyentes cuando esta versión sea aprobada.
+                    </p>
+                @endif
             </div>
 
             <div class="flex flex-wrap items-center gap-3 pt-2">
@@ -393,9 +417,11 @@
                         {{ $radioProgram->allow_public_download ? 'Desactivar descarga pública' : 'Activar descarga pública' }}
                     </button>
                 </form>
-                <a href="{{ $radioProgram->publicShareUrl() }}" target="_blank" rel="noopener" class="lucille-button text-xs">
-                    Ver ficha pública del episodio ↗
-                </a>
+                @if ($isPubliclyPublished)
+                    <a href="{{ $radioProgram->publicShareUrl() }}" target="_blank" rel="noopener" class="lucille-button text-xs">
+                        Ver ficha pública del episodio ↗
+                    </a>
+                @endif
             </div>
         </div>
     </section>
