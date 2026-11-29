@@ -14,6 +14,15 @@
             <p class="mt-2 text-xs text-[#7b7b7b]">Define una contraseña personal (mínimo 10 caracteres) para acceder al Portal de Productores.</p>
         </div>
 
+        @if (! empty($linkWarning))
+            <div class="mb-6 border border-[#c32720] bg-[#151515] p-4 text-xs text-[#dcdcdc]">
+                <p>{{ $linkWarning }}</p>
+                <p class="mt-2">
+                    <a href="{{ route('conductor.password.request') }}" class="text-[#c32720] underline">Solicitar un nuevo enlace</a>
+                </p>
+            </div>
+        @endif
+
         <form action="{{ route('conductor.password.update') }}" method="POST" class="space-y-5">
             @csrf
             <input type="hidden" name="token" value="{{ $token }}">

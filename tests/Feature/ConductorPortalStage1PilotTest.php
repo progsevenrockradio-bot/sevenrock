@@ -207,5 +207,98 @@ final class ConductorPortalStage1PilotTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_password_reset_full_lifecycle_superseded_single_use_and_expiry(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 9, 10, 0, 'America/Caracas'));
+
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'editorial_mode' => MasterProgram::EDITORIAL_MODE_MANDATORY,
+            'activo' => true,
+        ]);
+
+        $pilot = User::factory()->create([
+            'name' => 'Jose Piloto',
+            'email' => 'jose.piloto@example.test',
+            'is_conductor' => true,
+            'is_admin' => false,
+        ]);
+        $polucion->authorizeConductor($pilot, null);
+
+        $broker = \Illuminate\Support\Facades\Password::broker();
+
+        // 1. Se emite un primer token y luego un segundo token que lo reemplaza
+        $supersededToken = $broker->createToken($pilot);
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 9, 12, 0, 'America/Caracas'));
+        $activeToken = $broker->createToken($pilot);
+
+        // El enlace anterior avisa que fue reemplazado y no permite cambiar la contraseña ni borra el token vigente
+        $this->get(route('conductor.password.reset', ['token' => $supersededToken, 'email' => $pilot->email]))
+            ->assertOk()
+            ->assertSee('fue reemplazado por un correo más reciente');
+
+        $this->from(route('conductor.password.reset', ['token' => $supersededToken, 'email' => $pilot->email]))
+            ->post(route('conductor.password.update'), [
+                'token' => $supersededToken,
+                'email' => $pilot->email,
+                'password' => 'ClaveSeguraPiloto2026!',
+                'password_confirmation' => 'ClaveSeguraPiloto2026!',
+            ])
+            ->assertRedirect(route('conductor.password.reset', ['token' => $supersededToken, 'email' => $pilot->email]))
+            ->assertSessionHasErrors('email');
+
+        $this->assertTrue($broker->tokenExists($pilot, $activeToken));
+
+        // 2. El enlace más reciente muestra el formulario limpio y guarda la contraseña (incluso con mayúsculas en el correo)
+        $this->get(route('conductor.password.reset', ['token' => $activeToken, 'email' => $pilot->email]))
+            ->assertOk()
+            ->assertSee('value="' . $activeToken . '"', false)
+            ->assertDontSee('fue reemplazado por un correo más reciente');
+
+        $this->post(route('conductor.password.update'), [
+            'token' => $activeToken,
+            'email' => '  Jose.Piloto@Example.Test ',
+            'password' => 'ClaveSeguraPiloto2026!',
+            'password_confirmation' => 'ClaveSeguraPiloto2026!',
+        ])
+            ->assertRedirect(route('conductor.login'))
+            ->assertSessionHas('status');
+
+        // 3. Uso único: el token queda eliminado y no puede reutilizarse
+        $this->assertFalse($broker->tokenExists($pilot, $activeToken));
+        $this->post(route('conductor.password.update'), [
+            'token' => $activeToken,
+            'email' => $pilot->email,
+            'password' => 'OtraClaveDistinta2026!',
+            'password_confirmation' => 'OtraClaveDistinta2026!',
+        ])->assertSessionHasErrors('email');
+
+        // 4. Inicio de sesión real con la contraseña definida por el usuario (sin permisos admin)
+        $this->post(route('conductor.login.store'), [
+            'email' => $pilot->email,
+            'password' => 'ClaveSeguraPiloto2026!',
+        ])->assertRedirect(route('conductor.episodes.index'));
+
+        $this->assertFalse($pilot->fresh()->hasAdminAccess());
+        $this->post(route('conductor.logout'))->assertRedirect(route('conductor.login'));
+
+        // 5. Caducidad: un token con más de 60 minutos es rechazado
+        $expiringToken = $broker->createToken($pilot);
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 10, 15, 0, 'America/Caracas'));
+
+        $this->get(route('conductor.password.reset', ['token' => $expiringToken, 'email' => $pilot->email]))
+            ->assertOk()
+            ->assertSee('ha caducado');
+
+        $this->post(route('conductor.password.update'), [
+            'token' => $expiringToken,
+            'email' => $pilot->email,
+            'password' => 'ClaveDespuesCaducidad2026!',
+            'password_confirmation' => 'ClaveDespuesCaducidad2026!',
+        ])->assertSessionHasErrors('email');
+
+        Carbon::setTestNow();
+    }
 }
 

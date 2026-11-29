@@ -102,8 +102,11 @@ class ConductorEpisodeController extends Controller
         $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
 
         if ($user && $user->hasConductorAccess()) {
-            $token = \Illuminate\Support\Facades\Password::broker()->createToken($user);
-            $user->notify(new \App\Notifications\ConductorPasswordSetupNotification($token, false));
+            $broker = \Illuminate\Support\Facades\Password::broker();
+            if (! $broker->getRepository()->recentlyCreatedToken($user)) {
+                $token = $broker->createToken($user);
+                $user->notify(new \App\Notifications\ConductorPasswordSetupNotification($token, false));
+            }
         }
 
         return back()->with('status', 'Si tu correo está autorizado en el Portal de Productores, recibirás un enlace para establecer o restablecer tu contraseña.');
@@ -111,9 +114,13 @@ class ConductorEpisodeController extends Controller
 
     public function showResetPasswordForm(Request $request, string $token): View
     {
+        $rawEmail = trim((string) $request->query('email', ''));
+        $tokenState = $this->inspectResetLinkState($rawEmail, $token);
+
         return view('conductor.reset-password', [
             'token' => $token,
-            'email' => (string) $request->query('email', ''),
+            'email' => $rawEmail,
+            'linkWarning' => $tokenState['warning'],
         ]);
     }
 
@@ -125,8 +132,23 @@ class ConductorEpisodeController extends Controller
             'password' => ['required', 'string', 'min:10', 'confirmed'],
         ]);
 
-        $status = \Illuminate\Support\Facades\Password::broker()->reset(
-            $data,
+        $normalizedEmail = strtolower(trim((string) $data['email']));
+        $trimmedToken = trim((string) $data['token']);
+
+        /** @var User|null $resolvedUser */
+        $resolvedUser = User::query()->whereRaw('LOWER(email) = ?', [$normalizedEmail])->first();
+        $canonicalEmail = $resolvedUser ? (string) $resolvedUser->getEmailForPasswordReset() : $normalizedEmail;
+
+        $credentials = [
+            'email' => $canonicalEmail,
+            'password' => (string) $data['password'],
+            'password_confirmation' => (string) $request->input('password_confirmation', $data['password']),
+            'token' => $trimmedToken,
+        ];
+
+        $broker = \Illuminate\Support\Facades\Password::broker();
+        $status = $broker->reset(
+            $credentials,
             static function (User $user, string $password): void {
                 $user->forceFill([
                     'password' => \Illuminate\Support\Facades\Hash::make($password),
@@ -141,9 +163,77 @@ class ConductorEpisodeController extends Controller
                 ->with('status', 'Contraseña guardada correctamente. Ya puedes iniciar sesión en el Portal de Productores.');
         }
 
-        return back()->withInput($request->only('email'))->withErrors([
-            'email' => 'El enlace de restablecimiento no es válido o ha caducado. Solicita uno nuevo.',
+        $state = $this->inspectResetLinkState($canonicalEmail, $trimmedToken);
+
+        \Illuminate\Support\Facades\Log::warning('Conductor password reset rejected by broker', [
+            'broker_status' => $status,
+            'email' => $normalizedEmail,
+            'user_found' => $resolvedUser !== null,
+            'token_prefix' => substr($trimmedToken, 0, 8),
+            'token_len' => strlen($trimmedToken),
+            'link_state' => $state['code'],
+            'db_token_created_at' => $state['db_created_at'],
+            'app_timezone' => config('app.timezone'),
         ]);
+
+        $errorMessage = $state['code'] === 'superseded'
+            ? 'Este enlace fue reemplazado por un correo más reciente. Abre el último correo recibido en tu bandeja para guardar tu contraseña.'
+            : 'El enlace de restablecimiento no es válido o ha caducado. Solicita uno nuevo.';
+
+        return back()->withInput($request->only('email'))->withErrors([
+            'email' => $errorMessage,
+        ]);
+    }
+
+    /**
+     * @return array{code: string, warning: ?string, db_created_at: ?string}
+     */
+    private function inspectResetLinkState(string $email, string $token): array
+    {
+        $normalizedEmail = strtolower(trim($email));
+        if ($normalizedEmail === '' || trim($token) === '') {
+            return ['code' => 'unknown', 'warning' => null, 'db_created_at' => null];
+        }
+
+        /** @var User|null $user */
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$normalizedEmail])->first();
+        if (! $user) {
+            return ['code' => 'invalid_user', 'warning' => null, 'db_created_at' => null];
+        }
+
+        $broker = \Illuminate\Support\Facades\Password::broker();
+        if ($broker->tokenExists($user, trim($token))) {
+            return ['code' => 'valid', 'warning' => null, 'db_created_at' => null];
+        }
+
+        $table = (string) config('auth.passwords.' . config('auth.defaults.passwords', 'users') . '.table', 'password_reset_tokens');
+        $expireMinutes = (int) config('auth.passwords.' . config('auth.defaults.passwords', 'users') . '.expire', 60);
+        $record = DB::table($table)->where('email', $user->getEmailForPasswordReset())->first();
+
+        if (! $record || empty($record->created_at)) {
+            return [
+                'code' => 'missing',
+                'warning' => 'Este enlace ya fue utilizado o no es válido. Solicita uno nuevo si todavía necesitas definir tu contraseña.',
+                'db_created_at' => null,
+            ];
+        }
+
+        $createdAt = (string) $record->created_at;
+        $isExpired = Carbon::parse($createdAt)->addMinutes($expireMinutes)->isPast();
+
+        if ($isExpired) {
+            return [
+                'code' => 'expired',
+                'warning' => 'Este enlace ha caducado. Solicita uno nuevo para establecer tu contraseña.',
+                'db_created_at' => $createdAt,
+            ];
+        }
+
+        return [
+            'code' => 'superseded',
+            'warning' => 'Este enlace fue reemplazado por un correo más reciente. Abre el último correo recibido en tu bandeja para guardar tu contraseña.',
+            'db_created_at' => $createdAt,
+        ];
     }
 
     public function index(): View
