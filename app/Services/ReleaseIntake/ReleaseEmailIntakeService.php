@@ -314,7 +314,7 @@ class ReleaseEmailIntakeService
                 'artist_name' => $artistName,
                 'release_type' => $releaseType,
                 'released_at' => $musicalReleaseDate,
-                'announced_at' => $receivedAt->toDateString(),
+                'announced_at' => null,
                 'published_at' => null,
                 'cover_image' => null,
                 'cover_source' => null,

@@ -251,9 +251,17 @@
                                     @endif
                                 </td>
                                 <td class="px-4 py-3.5 text-xs space-y-0.5 whitespace-nowrap">
-                                    @if ($release->announced_at)
-                                        <div><span class="text-gray-500">Anunciado:</span> {{ $release->announced_at->format('d/m/Y') }}</div>
+                                    @if ($release->received_at)
+                                        <div><span class="text-gray-500">Recibido:</span> {{ $release->received_at->format('d/m/Y') }}</div>
                                     @endif
+                                    <div>
+                                        <span class="text-gray-500">Anunciado:</span>
+                                        @if ($release->announced_at)
+                                            <span>{{ $release->announced_at->format('d/m/Y') }}</span>
+                                        @else
+                                            <span class="text-gray-500 italic">Fecha de anuncio no indicada</span>
+                                        @endif
+                                    </div>
                                     <div>
                                         <span class="text-gray-500">{{ $release->released_at?->isFuture() ? 'Previsto:' : 'Lanzamiento:' }}</span>
                                         <span class="{{ $release->released_at?->isFuture() ? 'text-amber-300 font-medium' : 'text-gray-200' }}">

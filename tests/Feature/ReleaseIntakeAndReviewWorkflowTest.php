@@ -72,7 +72,8 @@ final class ReleaseIntakeAndReviewWorkflowTest extends TestCase
         $this->assertFalse($release->is_active);
         $this->assertSame(NewRelease::REVIEW_PENDING, $release->review_status);
         $this->assertSame('album', $release->release_type);
-        $this->assertSame('2026-11-28', $release->announced_at?->toDateString());
+        $this->assertNull($release->announced_at);
+        $this->assertSame('2026-11-28', $release->received_at?->toDateString());
         $this->assertSame('2027-01-15', $release->released_at?->toDateString());
         $this->assertNull($release->audio_path);
         $this->assertNull($release->description); // Propuesta no se convierte automáticamente en reseña verificada
@@ -119,7 +120,8 @@ final class ReleaseIntakeAndReviewWorkflowTest extends TestCase
         $this->assertSame('Chasing Ghosts', $pilotResult['release']->title);
         $this->assertSame('album', $pilotResult['release']->release_type);
         $this->assertSame('2026-11-06', $pilotResult['release']->released_at?->toDateString());
-        $this->assertSame('2026-11-27', $pilotResult['release']->announced_at?->toDateString());
+        $this->assertNull($pilotResult['release']->announced_at);
+        $this->assertSame('2026-11-27', $pilotResult['release']->received_at?->toDateString());
 
         Bus::assertNothingDispatched();
         Mail::assertNothingSent();
