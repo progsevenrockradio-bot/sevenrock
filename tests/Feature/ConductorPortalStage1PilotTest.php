@@ -565,5 +565,31 @@ final class ConductorPortalStage1PilotTest extends TestCase
         Bus::assertNothingDispatched();
         Mail::assertNothingSent();
     }
+
+    public function test_delivery_guide_renders_collapsed_before_authorized_programs(): void
+    {
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'activo' => true,
+        ]);
+        $pilot = User::factory()->create(['is_conductor' => true]);
+        $polucion->authorizeConductor($pilot, null);
+
+        $response = $this->actingAs($pilot)->get(route('conductor.episodes.index'));
+        $response->assertOk()
+            ->assertSeeInOrder([
+                'Cómo entregar tu programa',
+                '1. Completa los datos.',
+                '2. Selecciona el MP3.',
+                '3. Guarda o envía.',
+                '4. Consulta el estado.',
+                'Enviar a revisión no significa que el episodio esté aprobado ni programado para emisión.',
+                'Mis Programas Autorizados',
+            ])
+            ->assertSee('x-data="{ guideOpen: false }"', false)
+            ->assertSee('aria-controls="conductor-delivery-guide"', false)
+            ->assertSee(':aria-expanded="guideOpen.toString()"', false)
+            ->assertSee('x-show="guideOpen"', false);
+    }
 }
 

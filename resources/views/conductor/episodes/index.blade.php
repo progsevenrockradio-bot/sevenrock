@@ -32,6 +32,65 @@
             </div>
         @endif
 
+        <section class="border border-[#2b2b2b] bg-[#101012]" x-data="{ guideOpen: false }">
+            <button
+                type="button"
+                @click="guideOpen = !guideOpen"
+                :aria-expanded="guideOpen.toString()"
+                aria-controls="conductor-delivery-guide"
+                class="flex w-full items-center justify-between gap-4 px-6 py-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent"
+            >
+                <div>
+                    <span class="block text-[11px] uppercase tracking-[.22em] text-[#c32720]">Guía rápida</span>
+                    <span class="font-display text-base uppercase tracking-[.12em] text-[#dcdcdc]">Cómo entregar tu programa</span>
+                </div>
+                <svg
+                    class="h-5 w-5 shrink-0 text-[#9a9a9a] transition-transform duration-200"
+                    :class="guideOpen ? 'rotate-180 text-[#c32720]' : ''"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                >
+                    <polyline points="6 9 12 15 18 9"></polyline>
+                </svg>
+            </button>
+
+            <div
+                id="conductor-delivery-guide"
+                x-show="guideOpen"
+                x-cloak
+                x-transition
+                class="border-t border-[#242424] px-6 py-5 text-sm leading-relaxed text-[#b0b0b0] space-y-4"
+            >
+                <ol class="space-y-3">
+                    <li>
+                        <strong class="text-white">1. Completa los datos.</strong>
+                        Pulsa «Nueva entrega» o «Entregar episodio», revisa el número y la fecha de emisión y completa la información solicitada.
+                    </li>
+                    <li>
+                        <strong class="text-white">2. Selecciona el MP3.</strong>
+                        Espera a que termine la subida antes de enviar la entrega. Respeta el plazo indicado para tu programa.
+                    </li>
+                    <li>
+                        <strong class="text-white">3. Guarda o envía.</strong>
+                        «Guardar borrador» conserva tu avance sin avisar al equipo. «Enviar a revisión editorial» entrega el episodio para su revisión.
+                    </li>
+                    <li>
+                        <strong class="text-white">4. Consulta el estado.</strong>
+                        Desde el historial puedes continuar un borrador, abrir «Ver estado» y atender las observaciones del equipo.
+                    </li>
+                </ol>
+
+                <p class="border-l-2 border-[#c32720] bg-[#151515] px-4 py-3 text-xs font-semibold text-[#dcdcdc]">
+                    Enviar a revisión no significa que el episodio esté aprobado ni programado para emisión.
+                </p>
+            </div>
+        </section>
+
         <section class="border border-[#2b2b2b] bg-[#101012] p-6">
             <h2 class="font-display text-lg uppercase tracking-[.12em] text-[#dcdcdc]">Mis Programas Autorizados</h2>
             <div class="mt-4 grid gap-4 md:grid-cols-2">
