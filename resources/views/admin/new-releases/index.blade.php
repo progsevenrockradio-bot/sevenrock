@@ -64,6 +64,7 @@
                         <input type="checkbox" name="enabled" value="1" @checked($intakeSettings['enabled']) class="rounded border-white/20 bg-black/50 text-[#c32720]">
                         <span>Activar recepción piloto</span>
                     </label>
+                    <x-checkbox name="telegram_enabled" value="1" label="Resúmenes de lanzamientos por Telegram" :checked="old('telegram_enabled', $intakeSettings['telegram_enabled'])" description="Avisa de propuestas pendientes y resultados de publicación. No publica automáticamente." />
                     <label class="flex items-center gap-2 cursor-pointer text-gray-400">
                         <input type="checkbox" name="use_external_ai" value="1" @checked($intakeSettings['use_external_ai']) class="rounded border-white/20 bg-black/50 text-[#c32720]">
                         <span>Usar IA externa (desactivado por defecto)</span>

@@ -29,6 +29,17 @@
     </div>
 @endif
 
+@if ($isEdit && data_get($newRelease->intake_metadata, 'social_link_candidates'))
+    <details class="text-base-content">
+        <summary>Enlaces detectados en el correo: revisar que pertenezcan al artista</summary>
+        @foreach (data_get($newRelease->intake_metadata, 'social_link_candidates', []) as $network => $links)
+            @foreach ($links as $candidate)
+                <p>{{ ucfirst($network) }}: {{ $candidate['url'] }} — {{ $candidate['attribution'] === 'artist_name_match' ? 'Coincide con el nombre del artista' : 'Confirmar pertenencia antes de publicar' }}</p>
+            @endforeach
+        @endforeach
+    </details>
+@endif
+
 @if ($isEdit && filled($newRelease->proposal_summary))
     <div class="mb-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs text-gray-300 space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -51,6 +62,9 @@
 @endif
 
 <div class="grid gap-5 md:grid-cols-2">
+    @foreach (['facebook' => 'Facebook del artista', 'instagram' => 'Instagram del artista'] as $network => $label)
+        <x-input :name="$network.'_url'" type="url" :label="$label" :value="old($network.'_url', $newRelease->{$network.'_url'})" />
+    @endforeach
     <div>
         <label class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Título del Lanzamiento <span class="text-[#c32720]">*</span></label>
         <input name="title" value="{{ old('title', $newRelease->title) }}" class="w-full rounded-lg border border-white/10 bg-black/40 px-3.5 py-2 text-sm text-gray-100 focus:border-[#c32720] focus:outline-none" required>

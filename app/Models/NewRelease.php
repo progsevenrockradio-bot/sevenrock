@@ -86,6 +86,8 @@ class NewRelease extends Model
         'audio_path',
         'youtube_url',
         'spotify_url',
+        'facebook_url',
+        'instagram_url',
         'official_url',
         'download_url',
         'description',

@@ -8,12 +8,12 @@ use App\Models\MarketingMailAccount;
 use App\Models\NewRelease;
 use App\Models\ReleaseIntakeSender;
 use App\Models\ReleaseIntakeSetting;
-use App\Models\ThemeSetting;
 use App\Services\EmailSecurityVerifier;
 use App\Services\ReleaseScheduleManager;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use Mockery\MockInterface;
 use Throwable;
 use Webklex\PHPIMAP\ClientManager;
 use Webklex\PHPIMAP\IMAP;
@@ -36,8 +36,7 @@ class ReleaseEmailIntakeService
         protected ClientManager $clientManager,
         protected EmailSecurityVerifier $securityVerifier,
         protected ReleaseScheduleManager $scheduleManager,
-    ) {
-    }
+    ) {}
 
     /**
      * Ejecuta una consulta solo lectura sobre el buzón configurado para lanzamientos.
@@ -140,7 +139,7 @@ class ReleaseEmailIntakeService
                     ->setFetchOrder('desc')
                     ->limit(max(1, min(100, $limit)));
 
-                if (method_exists($query, 'setFetchBody') && ! ($query instanceof \Mockery\MockInterface)) {
+                if (method_exists($query, 'setFetchBody') && ! ($query instanceof MockInterface)) {
                     $query->setFetchBody(false);
                 }
 
@@ -160,6 +159,7 @@ class ReleaseEmailIntakeService
                     $fromAddress = strtolower(trim((string) ($message->getFrom()?->first()?->mail ?? '')));
                     if ($fromAddress === '' || ! $authorizedSenders->has($fromAddress)) {
                         $summary['ignored']++;
+
                         continue;
                     }
 
@@ -175,6 +175,7 @@ class ReleaseEmailIntakeService
                     $receivedAt = $rawDate ? Carbon::parse((string) $rawDate) : now();
                     if ($targetMessageId === '' && $sinceDate !== null && $receivedAt->lt($sinceDate->copy()->startOfDay())) {
                         $summary['ignored']++;
+
                         continue;
                     }
 
@@ -196,6 +197,7 @@ class ReleaseEmailIntakeService
                         'sender_email' => $fromAddress,
                         'subject' => (string) ($message->getSubject()?->first() ?? ''),
                         'body_text' => (string) ($message->getTextBody() ?: strip_tags((string) ($message->getHTMLBody() ?? ''))),
+                        'body_html' => (string) ($message->getHTMLBody() ?? ''),
                         'raw_headers' => (string) ($message->getHeader()?->raw ?? ''),
                         'received_at' => $receivedAt,
                         'folder' => $folderName,
@@ -269,6 +271,9 @@ class ReleaseEmailIntakeService
         // 4. Extraer tipo y enlaces sin inventar datos ni usar IA de pago
         $releaseType = $this->detectReleaseType($subject, $bodyText);
         $links = $this->extractLinks($bodyText);
+        $social = app(ReleaseSocialLinks::class)->extract($bodyText, (string) ($payload['body_html'] ?? ''), $artistName);
+        $links['youtube'] = $social['selected']['youtube'];
+        $links['spotify'] = $social['selected']['spotify'];
         $proposalSummary = $this->buildProposalSummary($bodyText);
         $usageConditions = $this->extractUsageConditions($bodyText, $schedule['notes'] ?? null);
 
@@ -281,11 +286,11 @@ class ReleaseEmailIntakeService
             ];
         }
 
-        $slug = $this->generateUniqueSlug($releaseTitle . '-' . $artistName);
+        $slug = $this->generateUniqueSlug($releaseTitle.'-'.$artistName);
 
         $securityStatus = $isSpoofing ? 'held_security' : 'needs_review';
         $incidentReason = $isSpoofing
-            ? 'Posible suplantación detectada en cabeceras de autenticación (' . ($authResult['reason'] ?? 'spoofing') . ').'
+            ? 'Posible suplantación detectada en cabeceras de autenticación ('.($authResult['reason'] ?? 'spoofing').').'
             : 'Propuesta recibida por correo pendiente de revisión editorial y verificación de derechos.';
 
         $release = NewRelease::withoutEvents(static function () use (
@@ -296,6 +301,7 @@ class ReleaseEmailIntakeService
             $musicalReleaseDate,
             $receivedAt,
             $links,
+            $social,
             $proposalSummary,
             $schedule,
             $usageConditions,
@@ -322,6 +328,8 @@ class ReleaseEmailIntakeService
                 'audio_path' => null,
                 'youtube_url' => $links['youtube'],
                 'spotify_url' => $links['spotify'],
+                'facebook_url' => $social['selected']['facebook'],
+                'instagram_url' => $social['selected']['instagram'],
                 'official_url' => $links['official'],
                 'download_url' => $links['download'],
                 'description' => null,
@@ -346,6 +354,7 @@ class ReleaseEmailIntakeService
                     'folder' => $payload['folder'] ?? null,
                     'sender_entity_name' => $sender->entity_name,
                     'sender_entity_type' => $sender->entity_type,
+                    'social_link_candidates' => $social['candidates'],
                     'attachments_detected' => array_values((array) ($payload['attachments'] ?? [])),
                     'attachments_downloaded' => false,
                     'used_external_ai' => false,
@@ -433,7 +442,7 @@ class ReleaseEmailIntakeService
 
     private function detectReleaseType(string $subject, string $body): string
     {
-        $combined = mb_strtolower($subject . ' ' . $body);
+        $combined = mb_strtolower($subject.' '.$body);
 
         if (preg_match('/\b(nuevo\s+[aá]lbum|new\s+album|studio\s+album|full\s+album|debut\s+album|\d+(?:st|nd|rd|th)\s+album|disco\s+de\s+estudio)\b/iu', $combined)) {
             return 'album';
@@ -599,15 +608,14 @@ class ReleaseEmailIntakeService
 
     private function generateUniqueSlug(string $source): string
     {
-        $base = Str::slug($source) ?: 'lanzamiento-' . now()->format('YmdHis');
+        $base = Str::slug($source) ?: 'lanzamiento-'.now()->format('YmdHis');
         $slug = $base;
         $counter = 1;
         while (NewRelease::query()->where('slug', $slug)->exists()) {
-            $slug = $base . '-' . $counter;
+            $slug = $base.'-'.$counter;
             $counter++;
         }
 
         return $slug;
     }
 }
-

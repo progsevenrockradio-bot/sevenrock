@@ -88,6 +88,7 @@
                         <div class="flex flex-wrap items-center justify-between gap-4">
                             <!-- Plataformas de música -->
                             <div class="flex items-center gap-3">
+                                <x-release-social-links :release="$newRelease" />
                                 @if($newRelease->spotify_url)
                                     <a href="{{ $newRelease->spotify_url }}" target="_blank" rel="noreferrer" class="lucille-button flex items-center gap-2 text-[#1DB954] border-[#1DB954]/30 hover:bg-[#1DB954]/10">
                                         <svg class="h-4 w-4" fill="currentColor" viewBox="0 0 24 24">

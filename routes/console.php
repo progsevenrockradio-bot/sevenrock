@@ -494,3 +494,6 @@ Schedule::command('talents:send-expiry-warnings')
 //     ->timezone('Europe/Madrid')
 //     ->withoutOverlapping()
 //     ->appendOutputTo(storage_path('logs/audience-weekly-report.log'));
+
+// Independent release summaries: manual approval remains mandatory.
+Schedule::command('releases:telegram-digest')->everyFiveMinutes()->withoutOverlapping();

@@ -28,17 +28,24 @@ class PollReleaseIntakeCommand extends Command
 
         $status = (string) ($result['status'] ?? 'error');
         if ($status === 'disabled' || $status === 'skipped') {
-            $this->line('[' . strtoupper($status) . '] ' . ($result['reason'] ?? 'Consulta omitida.'));
+            $this->line('['.strtoupper($status).'] '.($result['reason'] ?? 'Consulta omitida.'));
 
             return self::SUCCESS;
         }
 
         if ($status !== 'ok') {
-            $this->error('[ERROR] ' . ($result['reason'] ?? 'No se pudo consultar el buzón.'));
+            $this->error('[ERROR] '.($result['reason'] ?? 'No se pudo consultar el buzón.'));
 
             return self::FAILURE;
         }
 
+        if (! $this->option('dry-run')) {
+            try {
+                $this->call('releases:telegram-digest');
+            } catch (\Throwable $ignored) {
+                $this->warn('Consulta guardada; resumen de Telegram pendiente de reintento.');
+            }
+        }
         $this->info(sprintf(
             'Consulta completada (%s desde %s): revisados=%d, registrados=%d, duplicados=%d, ignorados=%d, retenidos_spoofing=%d',
             $result['mailbox'] ?? '-',
@@ -53,4 +60,3 @@ class PollReleaseIntakeCommand extends Command
         return self::SUCCESS;
     }
 }
-

@@ -57,6 +57,7 @@
                                 <!-- Action Links -->
                                 <div class="mt-4 flex items-center justify-between border-t border-[#222] pt-3">
                                     <div class="flex gap-3">
+                                        <x-release-social-links :release="$release" />
                                         @if($release->spotify_url)
                                             <a href="{{ $release->spotify_url }}" target="_blank" rel="noreferrer" class="text-[#1DB954] hover:scale-110 transition-transform" title="Escuchar en Spotify">
                                                 <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">

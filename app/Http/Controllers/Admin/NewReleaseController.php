@@ -11,6 +11,10 @@ use App\Models\ReleaseIntakeSender;
 use App\Models\ReleaseIntakeSetting;
 use App\Services\EmailSafetyValidator;
 use App\Services\FileUploadService;
+use App\Services\NewReleaseBroadcastApprover;
+use App\Services\ReleaseIntake\ReleaseSocialLinks;
+use App\Services\ReleaseIntake\ReleaseTelegramDigest;
+use App\Services\ReleaseScheduleManager;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -56,7 +60,7 @@ class NewReleaseController extends Controller
         );
 
         if ($q !== '') {
-            $like = '%' . $q . '%';
+            $like = '%'.$q.'%';
             $query->where(function (Builder $sub) use ($like): void {
                 $sub->where('title', 'like', $like)
                     ->orWhere('artist_name', 'like', $like)
@@ -70,11 +74,11 @@ class NewReleaseController extends Controller
         }
 
         if ($artist !== '') {
-            $query->where('artist_name', 'like', '%' . $artist . '%');
+            $query->where('artist_name', 'like', '%'.$artist.'%');
         }
 
         if ($sender !== '') {
-            $likeSender = '%' . $sender . '%';
+            $likeSender = '%'.$sender.'%';
             $query->where(function (Builder $sub) use ($likeSender): void {
                 $sub->where('author_email', 'like', $likeSender);
                 if (Schema::hasColumn('new_releases', 'source_sender_email')) {
@@ -122,6 +126,7 @@ class NewReleaseController extends Controller
             'mailbox_email' => ReleaseIntakeSetting::getValue('mailbox_email', ''),
             'since_date' => ReleaseIntakeSetting::getValue('since_date', ''),
             'use_external_ai' => ReleaseIntakeSetting::useExternalAi(),
+            'telegram_enabled' => filter_var(ReleaseIntakeSetting::getValue('telegram_enabled', '0'), FILTER_VALIDATE_BOOLEAN),
         ];
 
         $intakeSenders = Schema::hasTable('release_intake_senders')
@@ -174,11 +179,11 @@ class NewReleaseController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $data = $this->validated($request);
-        $slug = ($data['slug'] ?? null) ?: Str::slug($data['title'] . '-' . $data['artist_name']);
+        $slug = ($data['slug'] ?? null) ?: Str::slug($data['title'].'-'.$data['artist_name']);
         $originalSlug = $slug;
         $counter = 1;
         while (NewRelease::query()->where('slug', $slug)->exists()) {
-            $slug = $originalSlug . '-' . $counter;
+            $slug = $originalSlug.'-'.$counter;
             $counter++;
         }
         $data['slug'] = $slug;
@@ -230,11 +235,11 @@ class NewReleaseController extends Controller
             $lockedRelease = NewRelease::lockForUpdate()->findOrFail($newRelease->id);
 
             $data = $this->validated($request, $lockedRelease->id);
-            $slug = ($data['slug'] ?? null) ?: Str::slug($data['title'] . '-' . $data['artist_name']);
+            $slug = ($data['slug'] ?? null) ?: Str::slug($data['title'].'-'.$data['artist_name']);
             $originalSlug = $slug;
             $counter = 1;
             while (NewRelease::query()->where('slug', $slug)->where('id', '!=', $lockedRelease->id)->exists()) {
-                $slug = $originalSlug . '-' . $counter;
+                $slug = $originalSlug.'-'.$counter;
                 $counter++;
             }
             $data['slug'] = $slug;
@@ -285,34 +290,39 @@ class NewReleaseController extends Controller
      */
     public function approve(Request $request, NewRelease $newRelease): RedirectResponse
     {
-        return DB::transaction(function () use ($newRelease): RedirectResponse {
-            /** @var NewRelease $locked */
-            $locked = NewRelease::query()->lockForUpdate()->findOrFail($newRelease->id);
+        try {
+            return DB::transaction(function () use ($newRelease): RedirectResponse {
+                /** @var NewRelease $locked */
+                $locked = NewRelease::query()->lockForUpdate()->findOrFail($newRelease->id);
 
-            $this->validateReleaseEditorialRestrictions($locked, [
-                'title' => $locked->title,
-                'description' => $locked->description,
-                'released_at' => $locked->released_at,
-                'is_embargo_active' => $locked->is_embargo_active,
-                'embargo_until' => $locked->embargo_until,
-            ], allowClearingNeedsReview: true);
+                $this->validateReleaseEditorialRestrictions($locked, [
+                    'title' => $locked->title,
+                    'description' => $locked->description,
+                    'released_at' => $locked->released_at,
+                    'is_embargo_active' => $locked->is_embargo_active,
+                    'embargo_until' => $locked->embargo_until,
+                ], allowClearingNeedsReview: true);
 
-            $locked->forceFill([
-                'is_active' => true,
-                'show_in_feed' => true,
-                'review_status' => NewRelease::REVIEW_PUBLISHED,
-                'published_at' => $locked->published_at ?? now(),
-                'security_status' => 'passed',
-                'incident_reason' => null,
-                'rejection_reason' => null,
-                'reviewed_by' => Auth::id(),
-                'reviewed_at' => now(),
-            ])->save();
+                $locked->forceFill([
+                    'is_active' => true,
+                    'show_in_feed' => true,
+                    'review_status' => NewRelease::REVIEW_PUBLISHED,
+                    'published_at' => $locked->published_at ?? now(),
+                    'security_status' => 'passed',
+                    'incident_reason' => null,
+                    'rejection_reason' => null,
+                    'reviewed_by' => Auth::id(),
+                    'reviewed_at' => now(),
+                ])->save();
 
-            return redirect()
-                ->route('admin.new-releases.index', ['tab' => 'published'])
-                ->with('status', "Lanzamiento «{$locked->title}» aprobado y publicado en SevenRock.");
-        });
+                return redirect()
+                    ->route('admin.new-releases.index', ['tab' => 'published'])
+                    ->with('status', "Lanzamiento «{$locked->title}» aprobado y publicado en SevenRock.");
+            });
+        } catch (\Throwable $error) {
+            app(ReleaseTelegramDigest::class)->failure($newRelease->fresh(), $error);
+            throw $error;
+        }
     }
 
     /**
@@ -378,6 +388,7 @@ class NewReleaseController extends Controller
             'mailbox_email' => ['nullable', 'email', 'max:255'],
             'since_date' => ['nullable', 'date'],
             'use_external_ai' => ['nullable', 'boolean'],
+            'telegram_enabled' => ['nullable', 'boolean'],
         ]);
 
         $enabled = $request->boolean('enabled', false);
@@ -390,6 +401,11 @@ class NewReleaseController extends Controller
                 ->with('error', 'Para activar la recepción piloto debes indicar el buzón receptor y la fecha de inicio de consulta.');
         }
 
+        $alerts = $request->boolean('telegram_enabled', false);
+        if ($alerts && ! filter_var(ReleaseIntakeSetting::getValue('telegram_enabled', '0'), FILTER_VALIDATE_BOOLEAN)) {
+            ReleaseIntakeSetting::setValue('telegram_since', now()->toDateTimeString());
+        }
+        ReleaseIntakeSetting::setValue('telegram_enabled', $alerts ? '1' : '0');
         ReleaseIntakeSetting::setValue('enabled', $enabled ? '1' : '0');
         ReleaseIntakeSetting::setValue('mailbox_email', $mailbox !== '' ? $mailbox : null);
         ReleaseIntakeSetting::setValue('since_date', $sinceDate !== '' ? $sinceDate : null);
@@ -442,11 +458,11 @@ class NewReleaseController extends Controller
             ->with('status', 'Remitente eliminado de la lista de autorizados.');
     }
 
-    public function approveBroadcast(Request $request, NewRelease $newRelease, \App\Services\NewReleaseBroadcastApprover $approver): RedirectResponse
+    public function approveBroadcast(Request $request, NewRelease $newRelease, NewReleaseBroadcastApprover $approver): RedirectResponse
     {
         $outcome = $approver->approve($newRelease, $request->user()?->id);
 
-        $ok = in_array($outcome['result'], [\App\Services\NewReleaseBroadcastApprover::APPROVED, \App\Services\NewReleaseBroadcastApprover::ALREADY_APPROVED], true);
+        $ok = in_array($outcome['result'], [NewReleaseBroadcastApprover::APPROVED, NewReleaseBroadcastApprover::ALREADY_APPROVED], true);
 
         return redirect()->route('admin.new-releases.index', ['tab' => $newRelease->effectiveReviewStatus()])
             ->with($ok ? 'status' : 'error', $outcome['message']);
@@ -474,7 +490,7 @@ class NewReleaseController extends Controller
             ? $proposedAttributes['embargo_until']
             : $release->embargo_until;
 
-        $embargoDetector = app(\App\Services\ReleaseScheduleManager::class);
+        $embargoDetector = app(ReleaseScheduleManager::class);
         $schedule = $embargoDetector->evaluateSchedule($title, $description, now());
 
         if ($schedule['is_embargo_active']) {
@@ -513,7 +529,7 @@ class NewReleaseController extends Controller
 
         $validator = app(EmailSafetyValidator::class);
         $safetyReport = $validator->validateEditorialSafety([
-            'title'   => $title,
+            'title' => $title,
             'excerpt' => '',
             'content' => $description,
         ]);
@@ -601,6 +617,8 @@ class NewReleaseController extends Controller
             'audio_file' => ['nullable', 'file', 'mimes:mp3,wav,ogg,mpga,mpeg', 'max:20480'],
             'youtube_url' => ['nullable', 'url', 'max:2048'],
             'spotify_url' => ['nullable', 'url', 'max:2048'],
+            'facebook_url' => ['nullable', 'url', 'max:2048'],
+            'instagram_url' => ['nullable', 'url', 'max:2048'],
             'official_url' => ['nullable', 'url', 'max:1000'],
             'download_url' => ['nullable', 'url', 'max:1000'],
             'description' => ['nullable', 'string'],
@@ -612,6 +630,16 @@ class NewReleaseController extends Controller
             'notification_sender' => ['nullable', 'email', 'max:255'],
         ]);
 
+        foreach (['facebook', 'instagram', 'youtube', 'spotify'] as $network) {
+            $field = $network.'_url';
+            if (filled($validated[$field] ?? null)) {
+                $url = app(ReleaseSocialLinks::class)->normalize($validated[$field], $network);
+                if ($url === null) {
+                    throw ValidationException::withMessages([$field => 'Usa un enlace directo válido de '.$network.'.']);
+                }
+                $validated[$field] = $url;
+            }
+        }
         $validated['released_at'] = ! empty($validated['released_at']) ? Carbon::parse((string) $validated['released_at']) : null;
         $validated['announced_at'] = ! empty($validated['announced_at']) ? Carbon::parse((string) $validated['announced_at']) : null;
         $validated['embargo_until'] = ! empty($validated['embargo_until']) ? Carbon::parse((string) $validated['embargo_until']) : null;
