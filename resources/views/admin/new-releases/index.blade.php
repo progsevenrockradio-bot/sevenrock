@@ -329,6 +329,7 @@
                                             </form>
                                         @endif
 
+                                        <x-copy-public-link :item="$release" />
                                         <x-content-trash-action :item="$release" kind="releases" />
                                         <a href="{{ route('admin.new-releases.edit', $release) }}" class="inline-flex items-center h-8 px-3 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs font-medium">
                                             Editar

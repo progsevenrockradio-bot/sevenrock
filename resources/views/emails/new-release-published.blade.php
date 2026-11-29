@@ -30,6 +30,11 @@ Puedes ver la ficha del lanzamiento publicado haciendo clic en el siguiente bot�
 Ver lanzamiento en la web
 </x-mail::button>
 
+Puedes compartir esta publicación con el artista, tu equipo y tus seguidores para difundirla en **Seven Rock Radio**. Copia este enlace público y úsalo en tus redes:
+
+<p style="word-break:break-all"><a href="{{ $newReleaseUrl }}">{{ $newReleaseUrl }}</a></p>
+
+
 <div style="margin-top:25px;border-top:1px solid #2c2c2c;padding-top:18px;">
     <div style="font-size:11px;color:#8d8d8d;text-transform:uppercase;letter-spacing:.12em;margin-bottom:12px;text-align:center;">Compartir en tus redes:</div>
     <div style="text-align:center;">

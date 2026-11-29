@@ -885,6 +885,7 @@
                                 {{-- Acciones --}}
                                 <td class="p-3.5 sm:pr-5 align-top text-right">
                                     <div class="flex items-center justify-end gap-1.5">
+                                        <x-copy-public-link :item="$post" />
                                         <x-content-trash-action :item="$post" kind="posts" />
                                         <button 
                                             type="button" 
