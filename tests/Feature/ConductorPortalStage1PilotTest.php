@@ -300,5 +300,154 @@ final class ConductorPortalStage1PilotTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_submit_for_review_without_is_admin_column_handles_mail_failure_and_recovers_without_duplicates(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 10, 0, 0, 'America/Caracas'));
+        Bus::fake();
+        Storage::fake('r2');
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        // Replicar esquema real de producción: SIN columna users.is_admin, CON role y Spatie roles
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'is_admin')) {
+            \Illuminate\Support\Facades\Schema::table('users', function (\Illuminate\Database\Schema\Blueprint $table): void {
+                $table->dropColumn('is_admin');
+            });
+        }
+        if (! \Illuminate\Support\Facades\Schema::hasColumn('users', 'role')) {
+            \Illuminate\Support\Facades\Schema::table('users', function (\Illuminate\Database\Schema\Blueprint $table): void {
+                $table->string('role', 20)->nullable();
+            });
+        }
+
+        $superAdminRole = \Spatie\Permission\Models\Role::firstOrCreate([
+            'name' => 'Super Admin',
+            'guard_name' => 'web',
+        ]);
+
+        $superAdmin = new User();
+        $superAdmin->forceFill([
+            'name' => 'Admin Editorial',
+            'email' => 'prog.sevenrockradio@gmail.com',
+            'password' => bcrypt('SecretAdmin123!'),
+            'role' => 'admin',
+        ])->save();
+        $superAdmin->assignRole($superAdminRole);
+
+        // Usuario con role=admin pero sin rol Super Admin (como bandas/colaboradores antiguos en producción)
+        $nonSuperAdmin = new User();
+        $nonSuperAdmin->forceFill([
+            'name' => 'Colaborador No Super',
+            'email' => 'colaborador@example.test',
+            'password' => bcrypt('SecretColab123!'),
+            'role' => 'admin',
+        ])->save();
+
+        $pilot = new User();
+        $pilot->forceFill([
+            'name' => 'Jose Piloto',
+            'email' => 'jose.piloto@example.test',
+            'password' => bcrypt('SecretPilot123!'),
+            'role' => 'conductor',
+            'is_conductor' => true,
+        ])->save();
+
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'dia_transmision' => 'JUEVES',
+            'hora_transmision' => '18:00:00',
+            'timezone' => 'America/Caracas',
+            'storage_folder' => 'polucion',
+            'editorial_mode' => MasterProgram::EDITORIAL_MODE_MANDATORY,
+            'activo' => true,
+        ]);
+        $polucion->authorizeConductor($pilot, $superAdmin->id);
+
+        $mockFileUpload = $this->createMock(FileUploadService::class);
+        $mockFileUpload->method('isR2Configured')->willReturn(true);
+        $this->app->instance(FileUploadService::class, $mockFileUpload);
+
+        $presignResp = $this->actingAs($pilot)->postJson(route('conductor.episodes.presign'), [
+            'master_program_id' => $polucion->id,
+            'filename' => 'polucion-57.mp3',
+            'contentType' => 'audio/mpeg',
+            'size' => 1024,
+            'emission_date' => '2026-12-03',
+        ])->assertOk();
+
+        $r2Key = (string) $presignResp->json('key');
+        $uploadToken = (string) $presignResp->json('upload_token');
+        Storage::disk('r2')->put($r2Key, "ID3\x03\x00\x00\x00\x00\x00\x21" . str_repeat("\x00", 256));
+
+        // Simular fallo de correo en el primer intento: NO debe devolver HTTP 500
+        Mail::shouldReceive('to')
+            ->once()
+            ->with(['prog.sevenrockradio@gmail.com'])
+            ->andThrow(new \RuntimeException('SMTP temporalmente no disponible'));
+
+        $payload = [
+            'master_program_id' => $polucion->id,
+            'numero_episodio' => 57,
+            'fecha_emision' => '2026-12-03',
+            'live_title' => 'Prueba del portal — no emitir',
+            'editorial_summary' => 'Resumen de prueba para verificar tolerancia a fallos.',
+            'resena' => 'Reseña completa del episodio de prueba sin columna is_admin.',
+            'r2_key' => $r2Key,
+            'upload_token' => $uploadToken,
+            'submission_action' => 'submit',
+            'submission_idempotency_key' => 'submit-real-schema-57',
+        ];
+
+        $response = $this->actingAs($pilot)->post(route('conductor.episodes.store'), $payload);
+        $episode = RadioProgram::query()->where('numero_episodio', 57)->firstOrFail();
+
+        $response
+            ->assertRedirect(route('conductor.episodes.show', $episode))
+            ->assertSessionHas('status', 'Entrega recibida; aviso pendiente');
+
+        $this->assertSame(RadioProgram::EDITORIAL_STATUS_PENDING, $episode->editorial_status);
+        $this->assertSame(1, (int) ($episode->delivery_metadata['editorial_telegram_notified_version'] ?? 0));
+        $this->assertTrue((bool) ($episode->delivery_metadata['editorial_notification_pending'] ?? false));
+        $this->assertNull($episode->delivery_metadata['editorial_email_notified_version'] ?? null);
+        Http::assertSentCount(1);
+        Bus::assertNotDispatched(ProcessMp3Job::class);
+
+        // Recuperación posterior: envía SOLO el correo pendiente al Super Admin real y NO duplica Telegram
+        Mail::swap(new \Illuminate\Support\Testing\Fakes\MailFake(new \Illuminate\Mail\MailManager($this->app)));
+
+        $this->actingAs($pilot)
+            ->post(route('conductor.episodes.retry-notification', $episode))
+            ->assertRedirect(route('conductor.episodes.show', $episode))
+            ->assertSessionHas('status', 'Aviso editorial recuperado y enviado correctamente.');
+
+        Mail::assertSent(\App\Mail\PodcastEditorialReviewMail::class, function (\App\Mail\PodcastEditorialReviewMail $mail): bool {
+            return $mail->hasTo('prog.sevenrockradio@gmail.com')
+                && ! $mail->hasTo('colaborador@example.test')
+                && ! $mail->hasTo('jose.piloto@example.test');
+        });
+        Mail::assertSentCount(1);
+        Http::assertSentCount(1); // Telegram NO se duplicó
+
+        $episode->refresh();
+        $this->assertSame(1, (int) ($episode->delivery_metadata['editorial_email_notified_version'] ?? 0));
+        $this->assertFalse((bool) ($episode->delivery_metadata['editorial_notification_pending'] ?? true));
+
+        // Repetir recuperación o reintento con misma idempotency_key NO duplica entrega ni avisos
+        $this->actingAs($pilot)
+            ->post(route('conductor.episodes.retry-notification', $episode))
+            ->assertRedirect(route('conductor.episodes.show', $episode));
+
+        $this->actingAs($pilot)
+            ->post(route('conductor.episodes.store'), $payload)
+            ->assertRedirect();
+
+        $this->assertSame(1, RadioProgram::query()->where('numero_episodio', 57)->count());
+        Mail::assertSentCount(1);
+        Http::assertSentCount(1);
+
+        Carbon::setTestNow();
+    }
 }
 

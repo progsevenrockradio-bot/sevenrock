@@ -227,6 +227,7 @@ Route::prefix('conductores')->name('conductor.')->group(function (): void {
         Route::get('/{radioProgram}', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'show'])->name('show');
         Route::get('/{radioProgram}/editar', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'edit'])->name('edit');
         Route::put('/{radioProgram}', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'update'])->name('update');
+        Route::post('/{radioProgram}/reintentar-aviso', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'retryNotification'])->name('retry-notification');
         Route::get('/{radioProgram}/descargar', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'download'])->name('download');
     });
 });

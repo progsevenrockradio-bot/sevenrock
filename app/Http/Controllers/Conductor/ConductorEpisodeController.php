@@ -675,14 +675,13 @@ class ConductorEpisodeController extends Controller
             'version' => 1,
         ]);
 
-        app(\App\Services\ExternalPrograms\ExternalProgramTelegramNotifier::class)
-            ->sendConductorSubmissionAlert($episode, $user, false);
-
-        $this->sendEditorialReviewNotification($episode, $user);
+        $notificationResult = $this->dispatchEditorialSubmissionNotifications($episode, $user, false);
 
         return redirect()
             ->route('conductor.episodes.show', $episode)
-            ->with('status', 'Recibido, pendiente de revisión editorial');
+            ->with('status', $notificationResult['pending']
+                ? 'Entrega recibida; aviso pendiente'
+                : 'Recibido, pendiente de revisión editorial');
     }
 
     public function show(Request $request, RadioProgram $radioProgram): View
@@ -1024,14 +1023,36 @@ class ConductorEpisodeController extends Controller
             ]
         );
 
-        app(\App\Services\ExternalPrograms\ExternalProgramTelegramNotifier::class)
-            ->sendConductorSubmissionAlert($radioProgram, $user, ! $wasDraft);
-
-        $this->sendEditorialReviewNotification($radioProgram, $user);
+        $notificationResult = $this->dispatchEditorialSubmissionNotifications($radioProgram, $user, ! $wasDraft);
 
         return redirect()
             ->route('conductor.episodes.show', $radioProgram)
-            ->with('status', 'Recibido, pendiente de revisión editorial');
+            ->with('status', $notificationResult['pending']
+                ? 'Entrega recibida; aviso pendiente'
+                : 'Recibido, pendiente de revisión editorial');
+    }
+
+    public function retryNotification(RadioProgram $radioProgram): RedirectResponse
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        if (! $user->canManageConductorEpisode($radioProgram)) {
+            abort(403, 'No tienes autorización para reintentar el aviso de esta entrega.');
+        }
+
+        if ($radioProgram->editorial_status !== RadioProgram::EDITORIAL_STATUS_PENDING) {
+            return redirect()
+                ->route('conductor.episodes.show', $radioProgram)
+                ->with('status', 'Esta entrega no tiene avisos de revisión editorial pendientes.');
+        }
+
+        $result = $this->recoverPendingEditorialNotifications($radioProgram, $user);
+
+        return redirect()
+            ->route('conductor.episodes.show', $radioProgram)
+            ->with('status', $result['pending']
+                ? 'Entrega recibida; aviso pendiente'
+                : 'Aviso editorial recuperado y enviado correctamente.');
     }
 
     private function isEpisodeLockedForPilotEdit(RadioProgram $episode): bool
@@ -1371,17 +1392,121 @@ class ConductorEpisodeController extends Controller
     }
 
     /**
+     * Recupera únicamente las notificaciones editoriales pendientes de una entrega ya guardada,
+     * comprobando los avisos ya enviados para la versión vigente y evitando duplicados.
+     *
+     * @return array{pending: bool, telegram: string, email: string, email_recipients: array<int, string>, version: int}
+     */
+    public function recoverPendingEditorialNotifications(RadioProgram $episode, ?User $submitter = null): array
+    {
+        $resolvedSubmitter = $submitter
+            ?? ($episode->submitted_by_user_id ? User::query()->find($episode->submitted_by_user_id) : null);
+
+        if (! $resolvedSubmitter instanceof User) {
+            throw new \RuntimeException('No se encontró el usuario responsable de la entrega #' . $episode->id);
+        }
+
+        return $this->dispatchEditorialSubmissionNotifications($episode, $resolvedSubmitter, false);
+    }
+
+    /**
+     * Despacha los avisos posteriores al guardado (Telegram + correo editorial) de forma
+     * tolerante a fallos e idempotente por versión. Un fallo de notificación nunca debe
+     * provocar un HTTP 500 sobre una entrega ya guardada.
+     *
+     * @return array{pending: bool, telegram: string, email: string, email_recipients: array<int, string>, version: int}
+     */
+    private function dispatchEditorialSubmissionNotifications(RadioProgram $episode, User $submitter, bool $isRevision = false): array
+    {
+        $episode->refresh();
+        $version = (int) ($episode->editorial_version ?: 1);
+        $metadata = is_array($episode->delivery_metadata) ? $episode->delivery_metadata : [];
+
+        // 1. Aviso administrativo en Telegram (@SevenRock_Bot), idempotente por versión
+        $telegramStatus = 'already_sent';
+        $telegramOk = (int) ($metadata['editorial_telegram_notified_version'] ?? 0) === $version;
+
+        if (! $telegramOk) {
+            try {
+                $tgResult = app(\App\Services\ExternalPrograms\ExternalProgramTelegramNotifier::class)
+                    ->sendConductorSubmissionAlert($episode, $submitter, $isRevision);
+                $episode->refresh();
+                $metadata = is_array($episode->delivery_metadata) ? $episode->delivery_metadata : [];
+                $telegramOk = (bool) ($tgResult['sent'] ?? false)
+                    || (int) ($metadata['editorial_telegram_notified_version'] ?? 0) === $version;
+                $telegramStatus = $telegramOk
+                    ? ((bool) ($tgResult['skipped'] ?? false) ? 'already_sent' : 'sent')
+                    : 'failed';
+            } catch (\Throwable $e) {
+                $telegramOk = false;
+                $telegramStatus = 'failed';
+                $metadata['editorial_telegram_last_error'] = mb_substr($e->getMessage(), 0, 240);
+                \Illuminate\Support\Facades\Log::error('Conductor Telegram submission alert failed after save', [
+                    'episode_id' => $episode->id,
+                    'version' => $version,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        // 2. Correo editorial con enlace firmado de aprobación, idempotente por versión
+        $emailStatus = 'already_sent';
+        $emailRecipients = is_array($metadata['editorial_email_recipients'] ?? null)
+            ? $metadata['editorial_email_recipients']
+            : [];
+        $emailOk = (int) ($metadata['editorial_email_notified_version'] ?? 0) === $version;
+
+        if (! $emailOk) {
+            try {
+                $sentRecipients = $this->sendEditorialReviewNotification($episode, $submitter);
+                $emailOk = true;
+                $emailStatus = $sentRecipients === [] ? 'skipped_no_recipients' : 'sent';
+                $emailRecipients = $sentRecipients;
+                $metadata['editorial_email_notified_version'] = $version;
+                $metadata['editorial_email_notified_at'] = now()->toIso8601String();
+                $metadata['editorial_email_recipients'] = $sentRecipients;
+                $metadata['editorial_email_last_error'] = null;
+            } catch (\Throwable $e) {
+                $emailOk = false;
+                $emailStatus = 'failed';
+                $metadata['editorial_email_last_error'] = mb_substr($e->getMessage(), 0, 240);
+                \Illuminate\Support\Facades\Log::error('Conductor editorial review email failed after save', [
+                    'episode_id' => $episode->id,
+                    'version' => $version,
+                    'submitter_id' => $submitter->id,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        $pending = ! ($telegramOk && $emailOk);
+        $metadata['editorial_notification_pending'] = $pending;
+
+        $episode->forceFill(['delivery_metadata' => $metadata])->saveQuietly();
+
+        return [
+            'pending' => $pending,
+            'telegram' => $telegramStatus,
+            'email' => $emailStatus,
+            'email_recipients' => $emailRecipients,
+            'version' => $version,
+        ];
+    }
+
+    /**
      * Envía el correo con enlaces firmados de aprobación EXCLUSIVAMENTE a destinatarios
      * con permisos de administrador autorizados para aprobar, nunca a direcciones genéricas
      * de notificación del programa maestro ni al propio conductor.
+     *
+     * @return array<int, string>
      */
-    private function sendEditorialReviewNotification(RadioProgram $episode, User $submitter): void
+    private function sendEditorialReviewNotification(RadioProgram $episode, User $submitter): array
     {
         $episode->loadMissing('masterProgram');
         $recipients = $this->resolveAuthorizedEditorialApproverRecipients($submitter);
 
         if ($recipients === []) {
-            return;
+            return [];
         }
 
         Mail::to($recipients)->send(new PodcastEditorialReviewMail(
@@ -1391,21 +1516,71 @@ class ConductorEpisodeController extends Controller
             version: (int) ($episode->editorial_version ?: 1),
             versionToken: (string) $episode->editorial_version_token,
         ));
+
+        return $recipients;
     }
 
     /**
-     * Devuelve únicamente los correos de administradores autorizados para aprobar entregas editoriales.
-     * Excluye explícitamente cualquier correo de notificación del programa (`email_notificacion`, `email_copia_notificacion`)
-     * que no pertenezca a una cuenta de administrador verificada, así como al propio conductor que entrega.
+     * Devuelve únicamente los correos de administradores autorizados para aprobar entregas editoriales
+     * usando el sistema real de roles y esquema vigente del proyecto (sin asumir `users.is_admin`).
+     * Excluye explícitamente correos de notificación del programa y al propio conductor que entrega.
      *
      * @return array<int, string>
      */
     public function resolveAuthorizedEditorialApproverRecipients(?User $submitter = null): array
     {
         $submitterEmail = strtolower(trim((string) ($submitter?->email ?? '')));
+        $hasIsActiveColumn = \Illuminate\Support\Facades\Schema::hasColumn('users', 'is_active');
+        $hasRoleColumn = \Illuminate\Support\Facades\Schema::hasColumn('users', 'role');
+        $hasIsAdminColumn = \Illuminate\Support\Facades\Schema::hasColumn('users', 'is_admin');
 
-        $adminEmails = User::query()
-            ->where('is_admin', true)
+        $applyActiveFilter = static function ($query) use ($hasIsActiveColumn): void {
+            if ($hasIsActiveColumn) {
+                $query->where(static function ($active): void {
+                    $active->where('is_active', true)->orWhereNull('is_active');
+                });
+            }
+        };
+
+        $approvers = collect();
+
+        // 1. Sistema real de roles Spatie: priorizar Super Admin / Admin con acceso administrativo real
+        if (
+            \Illuminate\Support\Facades\Schema::hasTable('roles')
+            && \Illuminate\Support\Facades\Schema::hasTable('model_has_roles')
+        ) {
+            $spatieQuery = User::query()->whereHas('roles', static function ($roleQuery): void {
+                $roleQuery->whereIn('name', ['Super Admin', 'Admin']);
+            });
+            $applyActiveFilter($spatieQuery);
+
+            $approvers = $spatieQuery->get()->filter(
+                static fn (User $candidate): bool => $candidate->hasAdminAccess()
+            );
+        }
+
+        // 2. Respaldo usando únicamente columnas existentes en `users` cuando no hay roles Spatie asignados
+        if ($approvers->isEmpty() && ($hasRoleColumn || $hasIsAdminColumn)) {
+            $columnQuery = User::query()->where(static function ($inner) use ($hasRoleColumn, $hasIsAdminColumn): void {
+                if ($hasRoleColumn) {
+                    $inner->where('role', 'admin');
+                }
+                if ($hasIsAdminColumn) {
+                    if ($hasRoleColumn) {
+                        $inner->orWhere('is_admin', true);
+                    } else {
+                        $inner->where('is_admin', true);
+                    }
+                }
+            });
+            $applyActiveFilter($columnQuery);
+
+            $approvers = $columnQuery->get()->filter(
+                static fn (User $candidate): bool => $candidate->hasAdminAccess()
+            );
+        }
+
+        $adminEmails = $approvers
             ->pluck('email')
             ->map(static fn ($e): string => trim((string) $e))
             ->filter(static fn (string $email): bool => filter_var($email, FILTER_VALIDATE_EMAIL) !== false)

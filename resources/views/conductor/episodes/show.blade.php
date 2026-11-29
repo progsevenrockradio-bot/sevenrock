@@ -32,6 +32,19 @@
             </div>
         @endif
 
+        @if ($radioProgram->editorial_status === \App\Models\RadioProgram::EDITORIAL_STATUS_PENDING && (bool) ($radioProgram->delivery_metadata['editorial_notification_pending'] ?? false))
+            <div class="border border-[#c32720] bg-[#101012] p-4 flex flex-wrap items-center justify-between gap-4 text-xs text-[#dcdcdc]">
+                <div>
+                    <p class="font-semibold text-white">Entrega recibida; aviso pendiente</p>
+                    <p class="mt-1 text-[#9a9a9a]">Tu episodio y audio ya están guardados correctamente. Solo falta reenviar el aviso al equipo editorial.</p>
+                </div>
+                <form action="{{ route('conductor.episodes.retry-notification', $radioProgram) }}" method="POST">
+                    @csrf
+                    <button type="submit" class="lucille-button-solid text-xs">Reintentar aviso</button>
+                </form>
+            </div>
+        @endif
+
         {{-- COMPARTIR Y DESCARGAR (SOLO CUANDO ESTÁ APROBADO Y PROCESADO EN R2) --}}
         @if ($canShareAndDownload)
             <section class="border border-emerald-500/30 bg-emerald-950/20 p-6 space-y-4" data-share-and-download-panel>
