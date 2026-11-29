@@ -4,7 +4,25 @@
         subtitle="Todos nuestros programas de radio. ¡Escúchalos cuando quieras!"
         image="assets/lucille/microphone-1206364_1920.jpg"
         overlay="rgba(19,19,19,.91)"
-    />
+    >
+        <div class="mt-4 flex flex-col items-center justify-center gap-2">
+            <a
+                href="{{ route('conductor.entry') }}"
+                aria-describedby="producer-portal-help"
+                class="lucille-button inline-flex items-center justify-center gap-2 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#151515]"
+            >
+                <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                    <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                    <line x1="12" y1="19" x2="12" y2="22"></line>
+                </svg>
+                <span>Acceso para productores</span>
+            </a>
+            <p id="producer-portal-help" class="text-xs text-[#b0b0b0]">
+                Entrega y gestiona los episodios de tus programas autorizados.
+            </p>
+        </div>
+    </x-sections.page-heading>
 
     <section class="lucille-content-box">
         @php
