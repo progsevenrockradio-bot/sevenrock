@@ -57,7 +57,21 @@
                     </svg>
                     <span>Entregas y emisiones</span>
                 </a>
-                @php $pendingExternalCount = (int) ($pendingExternalDeliveriesCount ?? 0); @endphp
+                @php
+                    $pendingExternalCount = (int) ($pendingExternalDeliveriesCount ?? 0);
+                    $conductorPortalActive = filter_var(\App\Models\ExternalProgramSetting::getValue('conductor_portal_enabled', '1'), FILTER_VALIDATE_BOOLEAN);
+                @endphp
+                <form action="{{ route('admin.podcast-uploads.conductor-portal.toggle') }}" method="POST" class="inline">
+                    @csrf
+                    <button
+                        type="submit"
+                        class="h-9 px-3 rounded-lg border {{ $conductorPortalActive ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25' : 'border-white/10 bg-white/5 text-gray-400 hover:bg-white/10' }} text-xs font-medium transition-colors inline-flex items-center gap-1.5"
+                        title="Activar o pausar el acceso al Portal de Productores (/conductores) sin afectar otras funciones"
+                    >
+                        <span class="h-2 w-2 rounded-full {{ $conductorPortalActive ? 'bg-emerald-400' : 'bg-gray-500' }}"></span>
+                        <span>Portal productores: {{ $conductorPortalActive ? 'Activo' : 'Pausado' }}</span>
+                    </button>
+                </form>
                 <button
                     type="button"
                     @click="externalPanelOpen = !externalPanelOpen"

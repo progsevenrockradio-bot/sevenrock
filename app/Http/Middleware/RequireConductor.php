@@ -13,6 +13,14 @@ class RequireConductor
 {
     public function handle(Request $request, Closure $next): Response
     {
+        $portalEnabled = filter_var(
+            \App\Models\ExternalProgramSetting::getValue('conductor_portal_enabled', '1'),
+            FILTER_VALIDATE_BOOLEAN
+        );
+        if (! $portalEnabled) {
+            abort(503, 'El portal de productores está temporalmente desactivado por administración.');
+        }
+
         if (! Auth::check()) {
             return redirect()->route('conductor.login');
         }

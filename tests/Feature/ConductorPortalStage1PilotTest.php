@@ -1,0 +1,211 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Jobs\ProcessMp3Job;
+use App\Models\ConductorUploadAuthorization;
+use App\Models\ExternalProgramSetting;
+use App\Models\MasterProgram;
+use App\Models\MasterProgramEmision;
+use App\Models\RadioProgram;
+use App\Models\User;
+use App\Services\FileUploadService;
+use Carbon\Carbon;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+final class ConductorPortalStage1PilotTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $compiledPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'sevenrock-view-cache';
+        if (! is_dir($compiledPath)) {
+            mkdir($compiledPath, 0777, true);
+        }
+
+        config([
+            'view.compiled' => $compiledPath,
+            'app.timezone' => 'America/Caracas',
+            'services.external_programs.telegram_bot_token' => 'test-bot-token',
+            'services.external_programs.telegram_chat_id' => '123456789',
+        ]);
+    }
+
+    public function test_pilot_access_isolation_next_emission_date_and_kill_switch(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 10, 0, 0, 'America/Caracas')); // Domingo
+
+        $admin = User::factory()->create(['is_admin' => true]);
+        $pilot = User::factory()->create(['is_conductor' => true, 'email' => 'pilot@example.test']);
+
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'dia_transmision' => 'JUEVES',
+            'hora_transmision' => '18:00:00',
+            'timezone' => 'America/Caracas',
+            'editorial_mode' => MasterProgram::EDITORIAL_MODE_MANDATORY,
+            'activo' => true,
+        ]);
+        MasterProgramEmision::query()->create([
+            'master_program_id' => $polucion->id,
+            'tipo' => 'normal',
+            'dia_semana' => 'JUEVES',
+            'hora_inicio' => '18:00:00',
+            'duracion_minutos' => 120,
+            'activo' => true,
+        ]);
+
+        $otherProgram = MasterProgram::factory()->create([
+            'nombre' => 'Otro Programa',
+            'activo' => true,
+        ]);
+
+        $polucion->authorizeConductor($pilot, $admin->id);
+
+        // 1. Acceso solo a Polución, sugerencia de próxima emisión (jueves 2026-12-03, NO domingo hoy), sin crear episodios
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.create', $polucion))
+            ->assertOk()
+            ->assertSee('POLUCION')
+            ->assertSee('value="2026-12-03"', false)
+            ->assertDontSee('Otro Programa');
+
+        $this->assertSame(0, RadioProgram::count());
+
+        // 2. Acceso denegado a programa no autorizado
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.create', $otherProgram))
+            ->assertForbidden();
+
+        // 3. Kill-switch administrativo desactiva el portal sin afectar admin
+        ExternalProgramSetting::setValue('conductor_portal_enabled', '0');
+
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.index'))
+            ->assertStatus(503);
+
+        $this->actingAs($admin)
+            ->get(route('admin.podcast-uploads.index'))
+            ->assertOk();
+
+        Carbon::setTestNow();
+    }
+
+    public function test_draft_vs_review_r2_presign_single_telegram_alert_and_idempotency(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 11, 29, 10, 0, 0, 'America/Caracas'));
+        Bus::fake();
+        Mail::fake();
+        Storage::fake('r2');
+        Http::fake([
+            'https://api.telegram.org/*' => Http::response(['ok' => true], 200),
+        ]);
+
+        $mockFileUpload = $this->createMock(FileUploadService::class);
+        $mockFileUpload->method('isR2Configured')->willReturn(true);
+        $this->app->instance(FileUploadService::class, $mockFileUpload);
+
+        $admin = User::factory()->create(['is_admin' => true, 'email' => 'admin@example.test']);
+        $pilot = User::factory()->create(['is_conductor' => true, 'name' => 'Jose Piloto', 'email' => 'pilot@example.test']);
+
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'dia_transmision' => 'JUEVES',
+            'hora_transmision' => '18:00:00',
+            'timezone' => 'America/Caracas',
+            'editorial_mode' => MasterProgram::EDITORIAL_MODE_MANDATORY,
+            'activo' => true,
+        ]);
+        $polucion->authorizeConductor($pilot, $admin->id);
+
+        // 1. Guardar borrador: sin MP3, sin Telegram, sin correo, sin ProcessMp3Job
+        $this->actingAs($pilot)->post(route('conductor.episodes.store'), [
+            'master_program_id' => $polucion->id,
+            'numero_episodio' => 55,
+            'fecha_emision' => '2026-12-03',
+            'live_title' => 'Borrador Polucion 55',
+            'producer_links' => 'https://instagram.com/polucion',
+            'submission_action' => 'draft',
+            'submission_idempotency_key' => 'draft-key-55',
+        ])->assertRedirect();
+
+        $draft = RadioProgram::query()->where('numero_episodio', 55)->firstOrFail();
+        $this->assertSame(RadioProgram::EDITORIAL_STATUS_DRAFT, $draft->editorial_status);
+        $this->assertFalse($draft->allow_public_download);
+        $this->assertSame($pilot->id, (int) $draft->submitted_by_user_id);
+        Bus::assertNothingDispatched();
+        Http::assertNothingSent();
+        Mail::assertNothingSent();
+
+        // 2. Autorizar subida directa a R2 (/presign) y enviar a revisión
+        $presignResp = $this->actingAs($pilot)->postJson(route('conductor.episodes.presign'), [
+            'master_program_id' => $polucion->id,
+            'filename' => 'polucion-56.mp3',
+            'contentType' => 'audio/mpeg',
+            'size' => 1024,
+            'emission_date' => '2026-12-03',
+        ])->assertOk();
+
+        $r2Key = (string) $presignResp->json('key');
+        $uploadToken = (string) $presignResp->json('upload_token');
+        $this->assertNotEmpty($r2Key);
+        $this->assertNotEmpty($uploadToken);
+
+        // Simular el objeto MP3 ya subido directamente a R2 con cabecera ID3 válida
+        Storage::disk('r2')->put($r2Key, "ID3\x03\x00\x00\x00\x00\x00\x21" . str_repeat("\x00", 256));
+
+        $submitPayload = [
+            'master_program_id' => $polucion->id,
+            'numero_episodio' => 56,
+            'fecha_emision' => '2026-12-03',
+            'live_title' => 'Polucion Episodio 56',
+            'editorial_summary' => 'Resumen del episodio 56 de Polucion.',
+            'resena' => 'Reseña completa del episodio 56 con bandas invitadas.',
+            'r2_key' => $r2Key,
+            'upload_token' => $uploadToken,
+            'submission_action' => 'submit',
+            'submission_idempotency_key' => 'submit-key-56',
+        ];
+
+        $this->actingAs($pilot)->post(route('conductor.episodes.store'), $submitPayload)->assertRedirect();
+
+        $submitted = RadioProgram::query()->where('numero_episodio', 56)->firstOrFail();
+        $this->assertSame(RadioProgram::EDITORIAL_STATUS_PENDING, $submitted->editorial_status);
+        $this->assertFalse($submitted->allow_public_download);
+        $this->assertSame($pilot->id, (int) $submitted->submitted_by_user_id);
+        $this->assertSame(ConductorUploadAuthorization::STATUS_CONSUMED, ConductorUploadAuthorization::where('r2_key', $r2Key)->value('status'));
+        Bus::assertNotDispatched(ProcessMp3Job::class);
+
+        // Exactamente 1 aviso Telegram enviado a @SevenRock_Bot con enlace a revisión
+        Http::assertSentCount(1);
+
+        // 3. Reintento con la misma submission_idempotency_key: no duplica episodio ni aviso Telegram
+        $this->actingAs($pilot)->post(route('conductor.episodes.store'), $submitPayload)->assertRedirect();
+        $this->assertSame(1, RadioProgram::query()->where('numero_episodio', 56)->count());
+        Http::assertSentCount(1);
+
+        // 4. Episodio aprobado queda bloqueado para edición desde el portal piloto
+        $submitted->forceFill([
+            'editorial_status' => RadioProgram::EDITORIAL_STATUS_APPROVED,
+            'editorial_approved_at' => now(),
+        ])->saveQuietly();
+
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.edit', $submitted))
+            ->assertRedirect(route('conductor.episodes.show', $submitted))
+            ->assertSessionHas('error');
+
+        Carbon::setTestNow();
+    }
+}
+

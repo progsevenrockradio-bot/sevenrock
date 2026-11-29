@@ -156,13 +156,17 @@
             @endif
         </section>
 
-        <form action="{{ route('conductor.episodes.store') }}" method="POST" enctype="multipart/form-data" class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-5">
+        <form id="conductor-delivery-form" action="{{ route('conductor.episodes.store') }}" method="POST" enctype="multipart/form-data" class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-5">
             @csrf
+            <input type="hidden" name="submission_idempotency_key" value="{{ old('submission_idempotency_key', $idempotencyKey ?? '') }}">
+            <input type="hidden" name="r2_key" id="r2_key" value="{{ old('r2_key', '') }}">
+            <input type="hidden" name="upload_token" id="upload_token" value="{{ old('upload_token', '') }}">
+            <input type="hidden" name="submission_action" id="submission_action" value="submit">
 
             <div class="grid gap-5 md:grid-cols-3">
                 <div>
                     <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Programa autorizado</label>
-                    <select name="master_program_id" class="lucille-product-field lucille-select-field w-full" required>
+                    <select name="master_program_id" id="master_program_id" class="lucille-product-field lucille-select-field w-full" required>
                         @foreach ($authorizedPrograms as $program)
                             <option value="{{ $program->id }}" @selected((int) old('master_program_id', $selectedProgram->id) === (int) $program->id)>
                                 {{ $program->nombre }}
@@ -180,7 +184,10 @@
 
                 <div>
                     <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Fecha de emisión</label>
-                    <input type="date" name="fecha_emision" value="{{ old('fecha_emision', now()->toDateString()) }}" class="lucille-product-field w-full" required>
+                    <input type="date" name="fecha_emision" id="fecha_emision" value="{{ old('fecha_emision', $suggestedEmissionDate ?? '') }}" class="lucille-product-field w-full" required>
+                    @if (! empty($nextEmission['label']))
+                        <p class="mt-1 text-[11px] text-amber-300/90">{{ $nextEmission['label'] }}</p>
+                    @endif
                     @error('fecha_emision')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
                 </div>
             </div>
@@ -193,46 +200,202 @@
 
             <div>
                 <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Resumen corto editorial</label>
-                <textarea name="editorial_summary" rows="3" class="lucille-product-field w-full" required placeholder="Síntesis breve del episodio para portada y boletín...">{{ old('editorial_summary') }}</textarea>
+                <textarea name="editorial_summary" rows="3" class="lucille-product-field w-full" placeholder="Síntesis breve del episodio para portada y boletín (obligatorio al enviar a revisión)...">{{ old('editorial_summary') }}</textarea>
                 @error('editorial_summary')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
             </div>
 
             <div>
                 <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Descripción / Reseña completa del episodio</label>
-                <textarea name="resena" rows="5" class="lucille-product-field w-full" required placeholder="Descripción detallada del contenido, bandas e historia del episodio...">{{ old('resena') }}</textarea>
+                <textarea name="resena" rows="5" class="lucille-product-field w-full" placeholder="Descripción detallada del contenido, bandas e historia del episodio (obligatorio al enviar a revisión)...">{{ old('resena') }}</textarea>
                 @error('resena')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
-            </div>
-
-            <div>
-                <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Biografía o notas del invitado (opcional)</label>
-                <textarea name="biografia_invitado" rows="3" class="lucille-product-field w-full">{{ old('biografia_invitado') }}</textarea>
             </div>
 
             <div class="grid gap-5 md:grid-cols-2">
                 <div>
-                    <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Archivo de audio (MP3)</label>
-                    <p class="mb-2 text-[11px] text-amber-300/90">⚠️ La subida completa y el envío del formulario deben completarse antes del límite. Iniciar la subida con anticipación no reserva el plazo.</p>
-                    <input type="file" name="archivo_mp3" accept=".mp3,audio/mpeg" class="lucille-product-field w-full" @disabled(!empty($deadlineInfo['is_closed']))>
+                    <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Invitados / Biografía (opcional)</label>
+                    <textarea name="biografia_invitado" rows="3" class="lucille-product-field w-full">{{ old('biografia_invitado') }}</textarea>
+                </div>
+                <div>
+                    <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Enlaces opcionales (redes, web, playlist)</label>
+                    <textarea name="producer_links" rows="3" class="lucille-product-field w-full" placeholder="Un enlace por línea (opcional)">{{ old('producer_links') }}</textarea>
+                </div>
+            </div>
+
+            <div class="grid gap-5 md:grid-cols-2">
+                <div>
+                    <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Archivo de audio (MP3 · subida directa a R2)</label>
+                    <p class="mb-2 text-[11px] text-amber-300/90">El MP3 se sube directamente al almacenamiento seguro sin pasar por el servidor web. Opcional si solo guardas un borrador.</p>
+                    <input type="file" name="archivo_mp3" id="archivo_mp3_input" accept=".mp3,audio/mpeg" class="lucille-product-field w-full">
+                    <div id="r2-upload-box" class="mt-3 hidden border border-[#2b2b2b] bg-[#151515] p-3 text-xs space-y-2">
+                        <div class="flex items-center justify-between">
+                            <span id="r2-upload-status" class="text-[#dcdcdc]">Preparando subida...</span>
+                            <span id="r2-upload-pct" class="font-mono text-amber-300">0%</span>
+                        </div>
+                        <div class="h-1.5 w-full bg-[#242424] overflow-hidden">
+                            <div id="r2-upload-bar" class="h-full bg-[#c32720] transition-all" style="width: 0%"></div>
+                        </div>
+                        <div class="flex items-center gap-2 pt-1">
+                            <button type="button" id="r2-cancel-btn" class="lucille-button text-[11px]">Cancelar subida</button>
+                            <button type="button" id="r2-retry-btn" class="lucille-button text-[11px] hidden">Reintentar subida</button>
+                        </div>
+                    </div>
                     @error('archivo_mp3')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
+                    @error('r2_key')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
                 </div>
 
                 <div>
                     <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Portada del episodio (opcional si el máster tiene carátula)</label>
-                    <input type="file" name="imagen_portada" accept="image/*" class="lucille-product-field w-full" @disabled(!empty($deadlineInfo['is_closed']))>
+                    <input type="file" name="imagen_portada" accept="image/*" class="lucille-product-field w-full">
                     @error('imagen_portada')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
                 </div>
             </div>
 
-            <div class="pt-4 flex items-center gap-4">
+            <div class="pt-4 flex flex-wrap items-center gap-3 border-t border-[#242424]">
+                <button type="button" id="btn-save-draft" class="lucille-button text-xs">
+                    Guardar borrador (sin avisos ni procesamiento)
+                </button>
                 @if (!empty($deadlineInfo['is_closed']))
-                    <button type="button" disabled class="lucille-button opacity-50 cursor-not-allowed">Plazo de entrega cerrado</button>
-                    <span class="text-xs text-rose-400">El plazo venció el {{ $deadlineInfo['deadline_formatted'] ?? '' }}. Contacta con administración para solicitar una excepción.</span>
+                    <button type="button" disabled class="lucille-button opacity-50 cursor-not-allowed text-xs">Plazo de envío cerrado</button>
+                    <span class="text-xs text-rose-400">El plazo venció el {{ $deadlineInfo['deadline_formatted'] ?? '' }}. Puedes guardar borrador y contactar con administración.</span>
                 @else
-                    <button type="submit" class="lucille-button-solid">Enviar episodio a revisión editorial</button>
+                    <button type="button" id="btn-submit-review" class="lucille-button-solid text-xs">
+                        Enviar a revisión editorial
+                    </button>
                 @endif
             </div>
         </form>
     </main>
+
+    <script>
+        (function () {
+            const form = document.getElementById('conductor-delivery-form');
+            const fileInput = document.getElementById('archivo_mp3_input');
+            const r2KeyInput = document.getElementById('r2_key');
+            const tokenInput = document.getElementById('upload_token');
+            const actionInput = document.getElementById('submission_action');
+            const box = document.getElementById('r2-upload-box');
+            const statusEl = document.getElementById('r2-upload-status');
+            const pctEl = document.getElementById('r2-upload-pct');
+            const barEl = document.getElementById('r2-upload-bar');
+            const cancelBtn = document.getElementById('r2-cancel-btn');
+            const retryBtn = document.getElementById('r2-retry-btn');
+            const draftBtn = document.getElementById('btn-save-draft');
+            const submitBtn = document.getElementById('btn-submit-review');
+
+            let activeXhr = null;
+            let uploading = false;
+
+            function setButtonsDisabled(disabled) {
+                if (draftBtn) draftBtn.disabled = disabled;
+                if (submitBtn) submitBtn.disabled = disabled;
+            }
+
+            async function uploadToR2(file) {
+                box.classList.remove('hidden');
+                retryBtn.classList.add('hidden');
+                cancelBtn.classList.remove('hidden');
+                statusEl.textContent = 'Solicitando autorización temporal...';
+                pctEl.textContent = '0%';
+                barEl.style.width = '0%';
+                uploading = true;
+                setButtonsDisabled(true);
+
+                try {
+                    const presignResp = await fetch('{{ route('conductor.episodes.presign') }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        },
+                        body: JSON.stringify({
+                            master_program_id: Number(document.getElementById('master_program_id').value),
+                            filename: file.name,
+                            contentType: 'audio/mpeg',
+                            size: file.size,
+                            emission_date: document.getElementById('fecha_emision').value || null,
+                        }),
+                    });
+
+                    const presignData = await presignResp.json();
+                    if (!presignResp.ok || !presignData.url) {
+                        throw new Error(presignData.error || 'No se pudo autorizar la subida directa a R2.');
+                    }
+
+                    statusEl.textContent = 'Subiendo audio directamente a R2...';
+
+                    await new Promise((resolve, reject) => {
+                        const xhr = new XMLHttpRequest();
+                        activeXhr = xhr;
+                        xhr.open('PUT', presignData.url, true);
+                        xhr.setRequestHeader('Content-Type', 'audio/mpeg');
+                        xhr.upload.onprogress = (e) => {
+                            if (e.lengthComputable) {
+                                const pct = Math.round((e.loaded / e.total) * 100);
+                                pctEl.textContent = pct + '%';
+                                barEl.style.width = pct + '%';
+                            }
+                        };
+                        xhr.onload = () => {
+                            activeXhr = null;
+                            if (xhr.status >= 200 && xhr.status < 300) {
+                                resolve();
+                            } else {
+                                reject(new Error('R2 devolvió HTTP ' + xhr.status));
+                            }
+                        };
+                        xhr.onerror = () => { activeXhr = null; reject(new Error('Error de red al subir a R2.')); };
+                        xhr.onabort = () => { activeXhr = null; reject(new Error('Subida cancelada por el usuario.')); };
+                        xhr.send(file);
+                    });
+
+                    r2KeyInput.value = presignData.key;
+                    tokenInput.value = presignData.upload_token;
+                    statusEl.textContent = 'Audio subido y verificado en R2 (' + file.name + ').';
+                    pctEl.textContent = '100%';
+                    barEl.style.width = '100%';
+                    cancelBtn.classList.add('hidden');
+                    uploading = false;
+                    setButtonsDisabled(false);
+                    return true;
+                } catch (err) {
+                    statusEl.textContent = 'Error: ' + err.message;
+                    retryBtn.classList.remove('hidden');
+                    cancelBtn.classList.add('hidden');
+                    uploading = false;
+                    setButtonsDisabled(false);
+                    return false;
+                }
+            }
+
+            cancelBtn?.addEventListener('click', () => {
+                if (activeXhr) activeXhr.abort();
+            });
+
+            retryBtn?.addEventListener('click', () => {
+                const file = fileInput.files && fileInput.files[0];
+                if (file) uploadToR2(file);
+            });
+
+            async function handleFormAction(action) {
+                if (uploading) return;
+                actionInput.value = action;
+                const file = fileInput.files && fileInput.files[0];
+                if (file && !r2KeyInput.value) {
+                    const ok = await uploadToR2(file);
+                    if (!ok) return;
+                }
+                if (r2KeyInput.value) {
+                    fileInput.value = '';
+                }
+                setButtonsDisabled(true);
+                form.submit();
+            }
+
+            draftBtn?.addEventListener('click', () => handleFormAction('draft'));
+            submitBtn?.addEventListener('click', () => handleFormAction('submit'));
+        })();
+    </script>
 </body>
 </html>
 

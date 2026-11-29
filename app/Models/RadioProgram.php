@@ -14,6 +14,7 @@ class RadioProgram extends Model
 {
     use Auditable;
     public const EDITORIAL_STATUS_NOT_REQUIRED = 'not_required';
+    public const EDITORIAL_STATUS_DRAFT = 'draft';
     public const EDITORIAL_STATUS_PENDING = 'pending_editorial_review';
     public const EDITORIAL_STATUS_RETAINED = 'retained_incident';
     public const EDITORIAL_STATUS_APPROVED = 'approved';

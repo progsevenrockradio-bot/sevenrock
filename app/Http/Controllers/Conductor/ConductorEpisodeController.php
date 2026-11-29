@@ -86,6 +86,66 @@ class ConductorEpisodeController extends Controller
         return redirect()->route('conductor.login');
     }
 
+    public function showForgotPasswordForm(): View
+    {
+        return view('conductor.forgot-password');
+    }
+
+    public function sendResetLinkEmail(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'email' => ['required', 'email'],
+        ]);
+
+        $email = strtolower(trim((string) $data['email']));
+        /** @var User|null $user */
+        $user = User::query()->whereRaw('LOWER(email) = ?', [$email])->first();
+
+        if ($user && $user->hasConductorAccess()) {
+            $token = \Illuminate\Support\Facades\Password::broker()->createToken($user);
+            $user->notify(new \App\Notifications\ConductorPasswordSetupNotification($token, false));
+        }
+
+        return back()->with('status', 'Si tu correo está autorizado en el Portal de Productores, recibirás un enlace para establecer o restablecer tu contraseña.');
+    }
+
+    public function showResetPasswordForm(Request $request, string $token): View
+    {
+        return view('conductor.reset-password', [
+            'token' => $token,
+            'email' => (string) $request->query('email', ''),
+        ]);
+    }
+
+    public function resetPassword(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'token' => ['required', 'string'],
+            'email' => ['required', 'email'],
+            'password' => ['required', 'string', 'min:10', 'confirmed'],
+        ]);
+
+        $status = \Illuminate\Support\Facades\Password::broker()->reset(
+            $data,
+            static function (User $user, string $password): void {
+                $user->forceFill([
+                    'password' => \Illuminate\Support\Facades\Hash::make($password),
+                    'remember_token' => Str::random(60),
+                ])->save();
+            }
+        );
+
+        if ($status === \Illuminate\Support\Facades\Password::PASSWORD_RESET) {
+            return redirect()
+                ->route('conductor.login')
+                ->with('status', 'Contraseña guardada correctamente. Ya puedes iniciar sesión en el Portal de Productores.');
+        }
+
+        return back()->withInput($request->only('email'))->withErrors([
+            'email' => 'El enlace de restablecimiento no es válido o ha caducado. Solicita uno nuevo.',
+        ]);
+    }
+
     public function index(): View
     {
         /** @var User $user */
@@ -264,8 +324,11 @@ class ConductorEpisodeController extends Controller
             ((int) RadioProgram::query()->where('master_program_id', $masterProgram->id)->max('numero_episodio')) + 1
         );
 
-        $requestedDate = $request->query('fecha_emision') ?: now()->toDateString();
-        $deadlineInfo = $masterProgram->calculateEmissionDeadline($requestedDate);
+        $nextEmission = $masterProgram->calculateNextEmission();
+        $suggestedEmissionDate = $request->query('fecha_emision') ?: ($nextEmission['date'] ?? null);
+        $deadlineInfo = $suggestedEmissionDate
+            ? $masterProgram->calculateEmissionDeadline($suggestedEmissionDate)
+            : ['status' => 'undetermined', 'is_closed' => false, 'reason' => $nextEmission['label'] ?? 'Selecciona la fecha de emisión manualmente.'];
 
         return view('conductor.episodes.create', [
             'user' => $user,
@@ -274,8 +337,11 @@ class ConductorEpisodeController extends Controller
             'selectedProgram' => $masterProgram,
             'authorizedPrograms' => $authorizedPrograms,
             'nextEpisodeNumber' => $nextEpisodeNumber,
+            'nextEmission' => $nextEmission,
+            'suggestedEmissionDate' => $suggestedEmissionDate,
             'editorialGuide' => $masterProgram->effectiveEditorialGuide(),
             'deadlineInfo' => $deadlineInfo,
+            'idempotencyKey' => Str::uuid()->toString(),
         ]);
     }
 
@@ -283,6 +349,22 @@ class ConductorEpisodeController extends Controller
     {
         /** @var User $user */
         $user = Auth::user();
+
+        // 0. Idempotencia ante reintentos / doble clic: no duplicar episodio ni aviso
+        $idempotencyKey = trim((string) $request->input('submission_idempotency_key', ''));
+        if ($idempotencyKey !== '' && strlen($idempotencyKey) <= 128) {
+            $existingByKey = RadioProgram::query()
+                ->where('submitted_by_user_id', $user->id)
+                ->where('delivery_metadata->submission_idempotency_key', $idempotencyKey)
+                ->first();
+            if ($existingByKey) {
+                return redirect()
+                    ->route('conductor.episodes.show', $existingByKey)
+                    ->with('status', $existingByKey->editorial_status === RadioProgram::EDITORIAL_STATUS_DRAFT
+                        ? 'Borrador guardado correctamente.'
+                        : 'Entrega ya registrada y pendiente de revisión editorial.');
+            }
+        }
 
         // 1. Validar y comprobar permisos sobre el programa ANTES de procesar audio o portada
         $programCheck = $request->validate([
@@ -294,8 +376,14 @@ class ConductorEpisodeController extends Controller
             abort(403, 'No estás autorizado para entregar episodios en este programa.');
         }
 
-        // 2. Comprobar que Cloudflare R2 esté configurado ANTES de aceptar o guardar archivos (nunca caer a public)
-        if (! $this->fileUploadService->isR2Configured()) {
+        $submissionAction = strtolower(trim((string) $request->input('submission_action', 'submit')));
+        $isDraft = $submissionAction === 'draft';
+
+        $hasAudioInput = $request->filled('r2_key') || $request->hasFile('archivo_mp3');
+        $hasCoverInput = $request->hasFile('imagen_portada') || $request->hasFile('imagen_episodio_file');
+
+        // 2. Comprobar que Cloudflare R2 esté configurado si hay archivos a subir (nunca caer a public)
+        if (($hasAudioInput || $hasCoverInput || ! $isDraft) && ! $this->fileUploadService->isR2Configured()) {
             return back()->withInput()->withErrors([
                 'archivo_mp3' => 'El almacenamiento definitivo en Cloudflare R2 no está configurado o no está disponible. No se guardó la entrega en el disco local; inténtalo nuevamente cuando R2 esté operativo.',
             ]);
@@ -306,32 +394,35 @@ class ConductorEpisodeController extends Controller
             'numero_episodio' => ['nullable', 'integer', 'min:1'],
             'fecha_emision' => ['required', 'date'],
             'live_title' => ['required', 'string', 'max:255'],
-            'editorial_summary' => ['required', 'string', 'max:1000'],
-            'resena' => ['required', 'string'],
+            'editorial_summary' => [$isDraft ? 'nullable' : 'required', 'string', 'max:1000'],
+            'resena' => [$isDraft ? 'nullable' : 'required', 'string'],
             'biografia_invitado' => ['nullable', 'string', 'max:500'],
+            'producer_links' => ['nullable', 'string', 'max:2000'],
             'imagen_episodio_file' => ['nullable', 'file', 'max:10240'],
             'imagen_portada' => ['nullable', 'file', 'max:10240'],
             'r2_key' => ['nullable', 'string', 'max:255'],
             'upload_token' => ['nullable', 'string', 'max:128'],
             'archivo_mp3' => [
-                'required_without:r2_key',
+                $isDraft ? 'nullable' : 'required_without:r2_key',
                 'nullable',
                 'file',
                 'max:512000',
             ],
         ]);
 
-        // 3. Comprobar fecha límite de entrega (la subida y envío deben terminar antes del límite)
-        $deadlineInfo = $master->calculateEmissionDeadline($data['fecha_emision']);
-        if (!empty($deadlineInfo['is_closed'])) {
-            return back()->withInput()->withErrors([
-                'fecha_emision' => 'El plazo de entrega para la emisión del ' . Carbon::parse((string) $data['fecha_emision'])->format('d/m/Y') . ' ha vencido (' . ($deadlineInfo['deadline_human'] ?? '') . '). Tanto la subida del MP3 como el envío del formulario deben completarse antes de la fecha límite.',
-            ]);
+        // 3. Comprobar fecha límite de entrega al enviar a revisión
+        if (! $isDraft) {
+            $deadlineInfo = $master->calculateEmissionDeadline($data['fecha_emision']);
+            if (! empty($deadlineInfo['is_closed'])) {
+                return back()->withInput()->withErrors([
+                    'fecha_emision' => 'El plazo de entrega para la emisión del ' . Carbon::parse((string) $data['fecha_emision'])->format('d/m/Y') . ' ha vencido (' . ($deadlineInfo['deadline_human'] ?? '') . '). Tanto la subida del MP3 como el envío del formulario deben completarse antes de la fecha límite.',
+                ]);
+            }
         }
 
-        // 3. Validar tipo real y tamaño de portada y audio antes de almacenarlos
+        // 4. Validar tipo real y tamaño de portada y audio antes de almacenarlos
         $this->validateUploadedCoverIfPresent($request);
-        if (! $request->filled('r2_key')) {
+        if ($request->hasFile('archivo_mp3')) {
             $this->validateUploadedMp3File($request->file('archivo_mp3'));
         }
 
@@ -339,17 +430,22 @@ class ConductorEpisodeController extends Controller
         $uploadedNewMp3ToR2 = false;
         $uploadedNewCoverToR2 = false;
         $rawPath = null;
+        $disk = 'r2';
+        $audioSizeBytes = 0;
+        $authRecord = null;
         $coverPath = null;
 
         try {
-            [$rawPath, $disk, $audioSizeBytes, $authRecord, $uploadedNewMp3ToR2] = $this->storeIncomingMp3(
-                request: $request,
-                user: $user,
-                master: $master,
-                storageFolder: $storageFolder,
-                data: $data,
-                existingEpisode: null,
-            );
+            if ($hasAudioInput) {
+                [$rawPath, $disk, $audioSizeBytes, $authRecord, $uploadedNewMp3ToR2] = $this->storeIncomingMp3(
+                    request: $request,
+                    user: $user,
+                    master: $master,
+                    storageFolder: $storageFolder,
+                    data: $data,
+                    existingEpisode: null,
+                );
+            }
 
             [$coverPath, $uploadedNewCoverToR2] = $this->resolveEpisodeCover(
                 request: $request,
@@ -383,8 +479,9 @@ class ConductorEpisodeController extends Controller
             : max(1, ((int) RadioProgram::query()->where('master_program_id', $master->id)->max('numero_episodio')) + 1);
 
         $uploadToken = trim((string) $request->input('upload_token', ''));
+        $producerLinks = trim((string) ($data['producer_links'] ?? '')) ?: null;
 
-        $episode = DB::transaction(function () use ($user, $master, $data, $episodeNumber, $rawPath, $disk, $coverPath, $storageFolder, $authRecord, $uploadToken): RadioProgram {
+        $episode = DB::transaction(function () use ($user, $master, $data, $episodeNumber, $rawPath, $disk, $coverPath, $storageFolder, $authRecord, $uploadToken, $isDraft, $producerLinks, $idempotencyKey): RadioProgram {
             $claimedAuth = null;
             if ($authRecord instanceof ConductorUploadAuthorization) {
                 $claimedAuth = ConductorUploadAuthorization::claimAtomically(
@@ -396,7 +493,10 @@ class ConductorEpisodeController extends Controller
                 );
             }
 
-            $created = RadioProgram::withoutEvents(function () use ($user, $master, $data, $episodeNumber, $rawPath, $disk, $coverPath, $storageFolder, $claimedAuth): RadioProgram {
+            $created = RadioProgram::withoutEvents(function () use ($user, $master, $data, $episodeNumber, $rawPath, $disk, $coverPath, $storageFolder, $claimedAuth, $isDraft, $producerLinks, $idempotencyKey): RadioProgram {
+                $summary = trim((string) ($data['editorial_summary'] ?? '')) ?: null;
+                $resena = trim((string) ($data['resena'] ?? '')) ?: null;
+
                 return RadioProgram::query()->create([
                     'master_program_id' => $master->id,
                     'submitted_by_user_id' => $user->id,
@@ -406,21 +506,22 @@ class ConductorEpisodeController extends Controller
                     'numero_episodio' => $episodeNumber,
                     'fecha_emision' => Carbon::parse((string) $data['fecha_emision'])->toDateString(),
                     'live_title' => trim((string) $data['live_title']),
-                    'editorial_summary' => trim((string) $data['editorial_summary']),
-                    'resena' => trim((string) $data['resena']),
-                    'live_description' => trim((string) $data['resena']),
-                    'comentario_episodio' => trim((string) $data['resena']),
+                    'editorial_summary' => $summary,
+                    'resena' => $resena,
+                    'live_description' => $resena,
+                    'comentario_episodio' => $resena,
                     'biografia_invitado' => trim((string) ($data['biografia_invitado'] ?? '')) ?: null,
                     'duration_seconds' => (int) (($master->duracion_minutos ?: 120) * 60),
-                    'archivo_mp3' => $rawPath,
+                    'archivo_mp3' => $rawPath ?: '',
                     'archivo_mp3_disk' => $disk,
                     'enviado_radioboss' => false,
-                    'radioboss_status' => 'pending_editorial',
+                    'allow_public_download' => false,
+                    'radioboss_status' => $isDraft ? 'draft' : 'pending_editorial',
                     'schedule_inclusion_status' => 'not_scheduled',
                     'sync_archive_org' => (bool) ($master->sync_archive_org ?? true),
-                    'archive_org_status' => 'pending_editorial',
-                    'delivery_status' => 'pending_editorial',
-                    'editorial_status' => RadioProgram::EDITORIAL_STATUS_PENDING,
+                    'archive_org_status' => $isDraft ? 'draft' : 'pending_editorial',
+                    'delivery_status' => $isDraft ? 'draft' : 'pending_editorial',
+                    'editorial_status' => $isDraft ? RadioProgram::EDITORIAL_STATUS_DRAFT : RadioProgram::EDITORIAL_STATUS_PENDING,
                     'editorial_version' => 1,
                     'imagen_episodio' => $coverPath,
                     'caratula_programa' => (string) $master->caratula_url,
@@ -429,15 +530,19 @@ class ConductorEpisodeController extends Controller
                     'hora_inicio' => (string) $master->hora_transmision,
                     'genero_musical' => (string) $master->genero,
                     'email_notificacion' => (string) ($master->email_notificacion ?? ''),
-                    'status_message' => 'Recibido, pendiente de revisión editorial',
-                    'delivery_metadata' => [
+                    'status_message' => $isDraft
+                        ? 'Borrador guardado por el productor (pendiente de envío a revisión).'
+                        : 'Recibido, pendiente de revisión editorial',
+                    'delivery_metadata' => array_filter([
                         'preserve_local_copy' => false,
                         'storage_folder' => $storageFolder,
                         'source' => 'conductor-portal',
                         'submitted_by_user_id' => $user->id,
                         'submitted_by_email' => $user->email,
                         'upload_authorization_id' => $claimedAuth?->id,
-                    ],
+                        'producer_links' => $producerLinks,
+                        'submission_idempotency_key' => $idempotencyKey !== '' ? $idempotencyKey : null,
+                    ], static fn ($v): bool => $v !== null),
                 ]);
             });
 
@@ -457,68 +562,31 @@ class ConductorEpisodeController extends Controller
 
         $episode->editorial_version_token = $versionToken;
         $episode->editorial_checks = $evaluation;
-        $episode->editorial_original_payload = $this->editorialService->buildOriginalPayloadSnapshot($episode, 'initial_submission');
+        $episode->editorial_original_payload = $this->editorialService->buildOriginalPayloadSnapshot(
+            $episode,
+            $isDraft ? 'conductor_draft' : 'initial_submission'
+        );
+        $episode->saveQuietly();
 
-        // Modo B: Entrega autónoma expresamente autorizada (solo si el máster lo tiene autorizado y no hay incidencias)
-        if ($master->isAutonomousDeliveryAuthorized()) {
-            if ($evaluation['can_auto_approve_in_autonomous_mode']) {
-                $meta = (array) ($episode->delivery_metadata ?? []);
-                $meta['approval_mode'] = 'autonomous';
-                $episode->delivery_metadata = $meta;
-                $episode->editorial_status = RadioProgram::EDITORIAL_STATUS_APPROVED;
-                $episode->editorial_approved_at = now();
-                $episode->editorial_approved_version = 1;
-                $episode->radioboss_status = 'radioboss_pending';
-                $episode->archive_org_status = 'archive_pending';
-                $episode->delivery_status = 'delivery_pending';
-                $episode->processing_started_at = now();
-                $episode->status_message = 'Recibido, pendiente de revisión editorial (validado en modo autónomo autorizado).';
-                $episode->saveQuietly();
-
-                $this->auditService->record($episode, 'CONDUCTOR_AUTONOMOUS_APPROVED', 'Entrega aprobada automáticamente bajo modo autónomo autorizado.', [
-                    'conductor_id' => $user->id,
-                    'version' => 1,
-                ]);
-
-                ProcessMp3Job::dispatch(
-                    $episode->fresh(['masterProgram']) ?? $episode,
-                    $rawPath,
-                    false,
-                    $user->id,
-                    $user->name,
-                    $user->email,
-                    true,
-                );
-
-                return redirect()
-                    ->route('conductor.episodes.show', $episode)
-                    ->with('status', 'Recibido, pendiente de revisión editorial');
-            }
-
-            // Si hay incidencias técnicas o editoriales importantes en modo autónomo, retener la entrega
-            $episode->editorial_status = RadioProgram::EDITORIAL_STATUS_RETAINED;
-            $episode->status_message = 'Recibido, pendiente de revisión editorial (retenido por incidencias).';
-            $episode->saveQuietly();
-
-            $this->auditService->record($episode, 'CONDUCTOR_AUTONOMOUS_RETAINED', 'Entrega retenida en modo autónomo por incidencias técnicas o editoriales.', [
+        if ($isDraft) {
+            $this->auditService->record($episode, 'CONDUCTOR_DRAFT_SAVED', 'El productor guardó un borrador de episodio (sin avisos ni procesamiento).', [
                 'conductor_id' => $user->id,
-                'evaluation' => $evaluation,
+                'has_audio' => filled($rawPath),
             ]);
-
-            $this->sendEditorialReviewNotification($episode, $user);
 
             return redirect()
                 ->route('conductor.episodes.show', $episode)
-                ->with('status', 'Recibido, pendiente de revisión editorial');
+                ->with('status', 'Borrador guardado correctamente. Aún no se ha enviado a revisión ni notificado al equipo.');
         }
 
-        // Modo A (Predeterminado): Revisión obligatoria
-        $episode->saveQuietly();
-
+        // Revisión editorial obligatoria: nunca distribuye automáticamente ni ejecuta ProcessMp3Job al entregar
         $this->auditService->record($episode, 'CONDUCTOR_SUBMISSION_RECEIVED', 'El conductor entregó un episodio para revisión editorial.', [
             'conductor_id' => $user->id,
             'version' => 1,
         ]);
+
+        app(\App\Services\ExternalPrograms\ExternalProgramTelegramNotifier::class)
+            ->sendConductorSubmissionAlert($episode, $user, false);
 
         $this->sendEditorialReviewNotification($episode, $user);
 
@@ -557,12 +625,18 @@ class ConductorEpisodeController extends Controller
         ]);
     }
 
-    public function edit(RadioProgram $radioProgram): View
+    public function edit(RadioProgram $radioProgram): View|RedirectResponse
     {
         /** @var User $user */
         $user = Auth::user();
         if (! $user->canManageConductorEpisode($radioProgram)) {
             abort(403, 'No tienes permiso para modificar esta entrega.');
+        }
+
+        if ($this->isEpisodeLockedForPilotEdit($radioProgram)) {
+            return redirect()
+                ->route('conductor.episodes.show', $radioProgram)
+                ->with('error', 'Este episodio ya está aprobado, en procesamiento o distribuido y no puede sobrescribirse desde el portal piloto.');
         }
 
         $radioProgram->loadMissing('masterProgram');
@@ -589,8 +663,18 @@ class ConductorEpisodeController extends Controller
             abort(403, 'No tienes permiso para modificar esta entrega.');
         }
 
+        if ($this->isEpisodeLockedForPilotEdit($radioProgram)) {
+            return redirect()
+                ->route('conductor.episodes.show', $radioProgram)
+                ->with('error', 'Este episodio ya está aprobado, en procesamiento o distribuido y no puede sobrescribirse desde el portal piloto.');
+        }
+
         $radioProgram->loadMissing('masterProgram');
         $master = $radioProgram->masterProgram ?? MasterProgram::query()->findOrFail($radioProgram->master_program_id);
+
+        $wasDraft = $radioProgram->editorial_status === RadioProgram::EDITORIAL_STATUS_DRAFT;
+        $submissionAction = strtolower(trim((string) $request->input('submission_action', 'submit')));
+        $saveAsDraft = $wasDraft && $submissionAction === 'draft';
 
         $hasNewCoverUpload = $request->hasFile('imagen_portada') || $request->hasFile('imagen_episodio_file');
         $hasNewAudio = $request->hasFile('archivo_mp3') || $request->filled('r2_key');
@@ -606,13 +690,14 @@ class ConductorEpisodeController extends Controller
             'numero_episodio' => ['required', 'integer', 'min:1'],
             'fecha_emision' => ['required', 'date'],
             'live_title' => ['required', 'string', 'max:255'],
-            'editorial_summary' => ['required', 'string', 'max:1000'],
-            'resena' => ['required', 'string'],
+            'editorial_summary' => [$saveAsDraft ? 'nullable' : 'required', 'string', 'max:1000'],
+            'resena' => [$saveAsDraft ? 'nullable' : 'required', 'string'],
             'biografia_invitado' => ['nullable', 'string', 'max:500'],
+            'producer_links' => ['nullable', 'string', 'max:2000'],
             'imagen_episodio_file' => ['nullable', 'file', 'max:10240'],
             'imagen_portada' => ['nullable', 'file', 'max:10240'],
             'cover_update_scope' => [
-                Rule::requiredIf($hasNewCoverUpload),
+                Rule::requiredIf($hasNewCoverUpload && $hadPreparedAudio),
                 'nullable',
                 Rule::in(['sheet_only', 'reembed_and_redistribute']),
             ],
@@ -622,11 +707,19 @@ class ConductorEpisodeController extends Controller
             'confirm_replace_prepared_audio' => ['nullable', 'boolean'],
         ]);
 
-        $deadlineInfo = $master->calculateEmissionDeadline($data['fecha_emision']);
-        if (!empty($deadlineInfo['is_closed']) && ! $radioProgram->hasActiveLateSubmissionException()) {
+        if (! $saveAsDraft && ! $hasNewAudio && blank($radioProgram->archivo_mp3)) {
             return back()->withInput()->withErrors([
-                'fecha_emision' => 'El plazo de entrega para la emisión del ' . Carbon::parse((string) $data['fecha_emision'])->format('d/m/Y') . ' venció el ' . ($deadlineInfo['deadline_human'] ?? '') . '. Las sustituciones o modificaciones posteriores al cierre requieren una excepción autorizada por administración.',
+                'archivo_mp3' => 'Para enviar el episodio a revisión debes subir primero el archivo MP3.',
             ]);
+        }
+
+        if (! $saveAsDraft) {
+            $deadlineInfo = $master->calculateEmissionDeadline($data['fecha_emision']);
+            if (! empty($deadlineInfo['is_closed']) && ! $radioProgram->hasActiveLateSubmissionException()) {
+                return back()->withInput()->withErrors([
+                    'fecha_emision' => 'El plazo de entrega para la emisión del ' . Carbon::parse((string) $data['fecha_emision'])->format('d/m/Y') . ' venció el ' . ($deadlineInfo['deadline_human'] ?? '') . '. Las sustituciones o modificaciones posteriores al cierre requieren una excepción autorizada por administración.',
+                ]);
+            }
         }
 
         if ($hadPreparedAudio && $hasNewAudio && ! $request->boolean('confirm_replace_prepared_audio')) {
@@ -707,7 +800,9 @@ class ConductorEpisodeController extends Controller
             || $newDate !== optional($radioProgram->fecha_emision)->toDateString()
             || $newEpisodeNumber !== (int) $radioProgram->numero_episodio
             || $newCover !== $radioProgram->imagen_episodio
-            || $hasNewAudio;
+            || trim((string) ($data['producer_links'] ?? '')) !== trim((string) data_get($radioProgram->delivery_metadata, 'producer_links', ''))
+            || $hasNewAudio
+            || ($wasDraft && ! $saveAsDraft);
 
         if (! $contentChanged) {
             return redirect()
@@ -717,6 +812,7 @@ class ConductorEpisodeController extends Controller
 
         $wasApproved = $radioProgram->isEditorialApproved();
         $uploadToken = trim((string) $request->input('upload_token', ''));
+        $producerLinks = trim((string) ($data['producer_links'] ?? '')) ?: null;
 
         $newVersion = DB::transaction(function () use (
             $radioProgram,
@@ -735,7 +831,10 @@ class ConductorEpisodeController extends Controller
             $newSummary,
             $newDescription,
             $newBio,
-            $wasApproved
+            $wasApproved,
+            $wasDraft,
+            $saveAsDraft,
+            $producerLinks
         ): int {
             $claimedAuth = null;
             if ($hasNewAudio && $authRecord instanceof ConductorUploadAuthorization) {
@@ -752,6 +851,7 @@ class ConductorEpisodeController extends Controller
             if ($claimedAuth instanceof ConductorUploadAuthorization) {
                 $metadata['upload_authorization_id'] = $claimedAuth->id;
             }
+            $metadata['producer_links'] = $producerLinks;
 
             if ($hasNewAudio && is_string($uploadedPath) && $uploadedPath !== '') {
                 if ($hadPreparedAudio) {
@@ -768,34 +868,34 @@ class ConductorEpisodeController extends Controller
                 $metadata['cover_embedded_in_mp3_outdated'] = true;
             }
 
-            $version = ((int) ($radioProgram->editorial_version ?: 1)) + 1;
+            $version = $wasDraft ? 1 : (((int) ($radioProgram->editorial_version ?: 1)) + 1);
             $versionToken = $this->editorialService->generateVersionToken((int) $radioProgram->id, $version);
 
             $radioProgram->numero_episodio = $newEpisodeNumber;
             $radioProgram->fecha_emision = $newDate;
             $radioProgram->live_title = $newTitle;
-            $radioProgram->editorial_summary = $newSummary;
-            $radioProgram->resena = $newDescription;
-            $radioProgram->live_description = $newDescription;
-            $radioProgram->comentario_episodio = $newDescription;
+            $radioProgram->editorial_summary = $newSummary !== '' ? $newSummary : null;
+            $radioProgram->resena = $newDescription !== '' ? $newDescription : null;
+            $radioProgram->live_description = $newDescription !== '' ? $newDescription : null;
+            $radioProgram->comentario_episodio = $newDescription !== '' ? $newDescription : null;
             $radioProgram->biografia_invitado = $newBio;
             $radioProgram->imagen_episodio = $newCover;
             $radioProgram->editorial_version = $version;
             $radioProgram->editorial_version_token = $versionToken;
-            $radioProgram->editorial_status = RadioProgram::EDITORIAL_STATUS_PENDING;
-            if ($wasApproved) {
-                $radioProgram->editorial_approved_at = null;
-                $radioProgram->editorial_approved_by = null;
-                $radioProgram->editorial_approved_version = null;
-            }
-            $radioProgram->status_message = 'Recibido, pendiente de revisión editorial';
+            $radioProgram->editorial_status = $saveAsDraft ? RadioProgram::EDITORIAL_STATUS_DRAFT : RadioProgram::EDITORIAL_STATUS_PENDING;
+            $radioProgram->radioboss_status = $saveAsDraft ? 'draft' : 'pending_editorial';
+            $radioProgram->archive_org_status = $saveAsDraft ? 'draft' : 'pending_editorial';
+            $radioProgram->delivery_status = $saveAsDraft ? 'draft' : 'pending_editorial';
+            $radioProgram->status_message = $saveAsDraft
+                ? 'Borrador guardado por el productor (pendiente de envío a revisión).'
+                : 'Recibido, pendiente de revisión editorial';
             $radioProgram->delivery_metadata = $metadata;
 
             $evaluation = $this->editorialService->evaluateSubmission($radioProgram, $master);
             $radioProgram->editorial_checks = $evaluation;
             $radioProgram->editorial_original_payload = $this->editorialService->buildOriginalPayloadSnapshot(
                 $radioProgram,
-                $wasApproved ? 'post_approval_modification' : 'conductor_revision'
+                $saveAsDraft ? 'conductor_draft' : ($wasDraft ? 'initial_submission' : 'conductor_revision')
             );
 
             $radioProgram->saveQuietly();
@@ -809,11 +909,22 @@ class ConductorEpisodeController extends Controller
             return $version;
         });
 
+        if ($saveAsDraft) {
+            $this->auditService->record($radioProgram, 'CONDUCTOR_DRAFT_UPDATED', 'El productor actualizó su borrador (sin avisos ni procesamiento).', [
+                'conductor_id' => $user->id,
+                'has_audio' => filled($radioProgram->archivo_mp3),
+            ]);
+
+            return redirect()
+                ->route('conductor.episodes.show', $radioProgram)
+                ->with('status', 'Borrador actualizado correctamente.');
+        }
+
         $this->auditService->record(
             $radioProgram,
-            $wasApproved ? 'CONDUCTOR_SUBMISSION_UPDATED_AFTER_APPROVAL' : 'CONDUCTOR_SUBMISSION_UPDATED',
-            $wasApproved
-                ? 'El conductor modificó contenido previamente aprobado; se generó una nueva revisión editorial.'
+            $wasDraft ? 'CONDUCTOR_SUBMISSION_RECEIVED' : 'CONDUCTOR_SUBMISSION_UPDATED',
+            $wasDraft
+                ? 'El productor envió su borrador a revisión editorial.'
                 : 'El conductor actualizó su entrega.',
             [
                 'conductor_id' => $user->id,
@@ -823,11 +934,23 @@ class ConductorEpisodeController extends Controller
             ]
         );
 
+        app(\App\Services\ExternalPrograms\ExternalProgramTelegramNotifier::class)
+            ->sendConductorSubmissionAlert($radioProgram, $user, ! $wasDraft);
+
         $this->sendEditorialReviewNotification($radioProgram, $user);
 
         return redirect()
             ->route('conductor.episodes.show', $radioProgram)
             ->with('status', 'Recibido, pendiente de revisión editorial');
+    }
+
+    private function isEpisodeLockedForPilotEdit(RadioProgram $episode): bool
+    {
+        if ($episode->isApproved() || $episode->isDelivered()) {
+            return true;
+        }
+
+        return $episode->processing_started_at !== null && $episode->processing_finished_at === null;
     }
 
     /**

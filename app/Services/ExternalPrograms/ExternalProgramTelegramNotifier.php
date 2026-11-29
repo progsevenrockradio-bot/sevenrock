@@ -96,6 +96,64 @@ class ExternalProgramTelegramNotifier
         return $result;
     }
 
+    /**
+     * Envía un único aviso administrativo a @SevenRock_Bot cuando un productor envía
+     * un episodio (o revisión) a revisión editorial. Idempotente por versión editorial.
+     *
+     * @return array{ok: bool, skipped?: bool, error: ?string}
+     */
+    public function sendConductorSubmissionAlert(
+        \App\Models\RadioProgram $episode,
+        \App\Models\User $submitter,
+        bool $isRevision = false
+    ): array {
+        $version = max(1, (int) ($episode->editorial_version ?: 1));
+        $meta = (array) ($episode->delivery_metadata ?? []);
+        $alreadyNotifiedVersion = (int) ($meta['editorial_telegram_notified_version'] ?? 0);
+
+        if ($alreadyNotifiedVersion >= $version) {
+            return ['ok' => true, 'skipped' => true, 'error' => null];
+        }
+
+        $episode->loadMissing('masterProgram');
+        $programName = e((string) ($episode->masterProgram?->nombre ?: $episode->titulo_programa ?: 'Programa'));
+        $epNum = (int) ($episode->numero_episodio ?: 0);
+        $title = e((string) ($episode->live_title ?: 'Sin título'));
+        $producer = e((string) $submitter->name) . ' (' . e((string) $submitter->email) . ')';
+        $emissionDate = $episode->fecha_emision ? $episode->fecha_emision->format('d/m/Y') : 'Sin fecha';
+        $reviewUrl = route('admin.podcast-uploads.editorial.show', $episode);
+
+        $header = $isRevision
+            ? "📝 <b>Revisión de episodio enviada (v{$version})</b>"
+            : "🎙️ <b>Nueva entrega de productor pendiente de revisión</b>";
+
+        $lines = [
+            $header,
+            '',
+            "<b>Programa:</b> {$programName}",
+            "<b>Episodio:</b> #{$epNum} — {$title}",
+            "<b>Fecha de emisión:</b> {$emissionDate}",
+            "<b>Productor:</b> {$producer}",
+            '<b>Estado:</b> Pendiente de revisión editorial (sin distribuir)',
+            '',
+            '🎛️ <a href="' . e($reviewUrl) . '">Abrir revisión editorial</a>',
+        ];
+
+        $result = $this->dispatchTelegramMessage(implode("\n", $lines));
+
+        if ($result['ok']) {
+            $meta['editorial_telegram_notified_version'] = $version;
+            $meta['editorial_telegram_notified_at'] = now()->toIso8601String();
+            $meta['editorial_telegram_last_error'] = null;
+        } else {
+            $meta['editorial_telegram_last_error'] = $result['error'];
+        }
+
+        $episode->forceFill(['delivery_metadata' => $meta])->saveQuietly();
+
+        return $result;
+    }
+
     public function formatAlertMessage(ExternalProgramDelivery $delivery, string $kind = 'initial'): string
     {
         $delivery->loadMissing('masterProgram');

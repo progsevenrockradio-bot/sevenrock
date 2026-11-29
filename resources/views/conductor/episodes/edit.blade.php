@@ -169,9 +169,12 @@
             </section>
         @endif
 
-        <form action="{{ route('conductor.episodes.update', $radioProgram) }}" method="POST" enctype="multipart/form-data" class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-5">
+        <form id="conductor-edit-form" action="{{ route('conductor.episodes.update', $radioProgram) }}" method="POST" enctype="multipart/form-data" class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-5">
             @csrf
             @method('PUT')
+            <input type="hidden" name="r2_key" id="r2_key" value="{{ old('r2_key', '') }}">
+            <input type="hidden" name="upload_token" id="upload_token" value="{{ old('upload_token', '') }}">
+            <input type="hidden" name="submission_action" id="submission_action" value="{{ $radioProgram->editorial_status === 'draft' ? 'draft' : 'submit' }}">
 
             <div class="grid gap-5 md:grid-cols-2">
                 <div>
@@ -195,23 +198,29 @@
 
             <div>
                 <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Resumen corto editorial</label>
-                <textarea name="editorial_summary" rows="3" class="lucille-product-field w-full" required>{{ old('editorial_summary', $radioProgram->editorial_summary) }}</textarea>
+                <textarea name="editorial_summary" rows="3" class="lucille-product-field w-full">{{ old('editorial_summary', $radioProgram->editorial_summary) }}</textarea>
                 @error('editorial_summary')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
             </div>
 
             <div>
                 <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Descripción / Reseña completa</label>
-                <textarea name="resena" rows="5" class="lucille-product-field w-full" required>{{ old('resena', $radioProgram->resena) }}</textarea>
+                <textarea name="resena" rows="5" class="lucille-product-field w-full">{{ old('resena', $radioProgram->resena) }}</textarea>
                 @error('resena')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
             </div>
 
-            <div>
-                <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Biografía o notas del invitado</label>
-                <textarea name="biografia_invitado" rows="3" class="lucille-product-field w-full">{{ old('biografia_invitado', $radioProgram->biografia_invitado) }}</textarea>
+            <div class="grid gap-5 md:grid-cols-2">
+                <div>
+                    <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Invitados / Biografía</label>
+                    <textarea name="biografia_invitado" rows="3" class="lucille-product-field w-full">{{ old('biografia_invitado', $radioProgram->biografia_invitado) }}</textarea>
+                </div>
+                <div>
+                    <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Enlaces opcionales</label>
+                    <textarea name="producer_links" rows="3" class="lucille-product-field w-full">{{ old('producer_links', data_get($radioProgram->delivery_metadata, 'producer_links', '')) }}</textarea>
+                </div>
             </div>
 
             <div class="border border-[#242424] bg-[#151515] p-4 space-y-4">
-                <h3 class="font-display text-sm uppercase tracking-[.12em] text-[#dcdcdc]">Portada y Audio (Opcional — Editar texto no altera ni reprocesa el MP3)</h3>
+                <h3 class="font-display text-sm uppercase tracking-[.12em] text-[#dcdcdc]">Portada y Audio (Opcional — Subida directa a R2)</h3>
 
                 <div class="grid gap-4 md:grid-cols-2">
                     <div>
@@ -233,32 +242,143 @@
 
                 <div class="border-t border-[#242424] pt-4 space-y-3">
                     <div>
-                        <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">Sustituir archivo MP3 (opcional)</label>
-                        <p class="mb-2 text-[11px] text-amber-300/90">⚠️ La subida completa y el envío deben completarse antes del límite. Iniciar la subida antes no reserva el plazo.</p>
-                        <input type="file" name="archivo_mp3" accept=".mp3,audio/mpeg" class="lucille-product-field w-full" @disabled(!empty($deadlineInfo['is_closed']) && ! $hasLateException)>
+                        <label class="mb-2 block text-xs uppercase tracking-[.18em] text-[#9a9a9a]">{{ blank($radioProgram->archivo_mp3) ? 'Subir archivo MP3 (directo a R2)' : 'Sustituir archivo MP3 (opcional, directo a R2)' }}</label>
+                        <input type="file" name="archivo_mp3" id="archivo_mp3_input" accept=".mp3,audio/mpeg" class="lucille-product-field w-full">
+                        <div id="r2-upload-box" class="mt-3 hidden border border-[#2b2b2b] bg-[#101012] p-3 text-xs space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span id="r2-upload-status" class="text-[#dcdcdc]">Preparando subida...</span>
+                                <span id="r2-upload-pct" class="font-mono text-amber-300">0%</span>
+                            </div>
+                            <div class="h-1.5 w-full bg-[#242424] overflow-hidden">
+                                <div id="r2-upload-bar" class="h-full bg-[#c32720] transition-all" style="width: 0%"></div>
+                            </div>
+                            <div class="flex items-center gap-2 pt-1">
+                                <button type="button" id="r2-cancel-btn" class="lucille-button text-[11px]">Cancelar subida</button>
+                                <button type="button" id="r2-retry-btn" class="lucille-button text-[11px] hidden">Reintentar subida</button>
+                            </div>
+                        </div>
                         @error('archivo_mp3')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
                     </div>
-
-                    @if ($radioProgram->hasPreparedBroadcastAudio())
-                        <label class="flex items-center gap-3 text-xs text-amber-300">
-                            <input type="checkbox" name="confirm_replace_prepared_audio" value="1" class="h-4 w-4" @disabled(!empty($deadlineInfo['is_closed']) && ! $hasLateException)>
-                            Confirmo expresamente que deseo reemplazar el audio que ya estaba preparado para emisión.
-                        </label>
-                        @error('confirm_replace_prepared_audio')<p class="mt-1 text-sm text-red-400">{{ $message }}</p>@enderror
-                    @endif
                 </div>
             </div>
 
-            <div class="pt-2 flex items-center gap-4">
+            <div class="pt-2 flex flex-wrap items-center gap-3">
+                @if ($radioProgram->editorial_status === 'draft')
+                    <button type="button" id="btn-save-draft" class="lucille-button text-xs">Guardar borrador</button>
+                @endif
                 @if (!empty($deadlineInfo['is_closed']) && ! $hasLateException)
-                    <button type="button" disabled class="lucille-button opacity-50 cursor-not-allowed">Plazo de entrega cerrado</button>
-                    <span class="text-xs text-rose-400">El plazo venció el {{ $deadlineInfo['deadline_formatted'] ?? '' }}. Solicita una excepción a administración para modificar o sustituir audio.</span>
+                    <button type="button" disabled class="lucille-button opacity-50 cursor-not-allowed text-xs">Plazo de envío cerrado</button>
                 @else
-                    <button type="submit" class="lucille-button-solid">Guardar cambios</button>
+                    <button type="button" id="btn-submit-review" class="lucille-button-solid text-xs">
+                        {{ $radioProgram->editorial_status === 'draft' ? 'Enviar a revisión editorial' : 'Guardar y enviar revisión' }}
+                    </button>
                 @endif
             </div>
         </form>
     </main>
+
+    <script>
+        (function () {
+            const form = document.getElementById('conductor-edit-form');
+            const fileInput = document.getElementById('archivo_mp3_input');
+            const r2KeyInput = document.getElementById('r2_key');
+            const tokenInput = document.getElementById('upload_token');
+            const actionInput = document.getElementById('submission_action');
+            const box = document.getElementById('r2-upload-box');
+            const statusEl = document.getElementById('r2-upload-status');
+            const pctEl = document.getElementById('r2-upload-pct');
+            const barEl = document.getElementById('r2-upload-bar');
+            const cancelBtn = document.getElementById('r2-cancel-btn');
+            const retryBtn = document.getElementById('r2-retry-btn');
+            const draftBtn = document.getElementById('btn-save-draft');
+            const submitBtn = document.getElementById('btn-submit-review');
+
+            let activeXhr = null;
+            let uploading = false;
+
+            async function uploadToR2(file) {
+                box.classList.remove('hidden');
+                retryBtn.classList.add('hidden');
+                cancelBtn.classList.remove('hidden');
+                statusEl.textContent = 'Solicitando autorización temporal...';
+                uploading = true;
+
+                try {
+                    const presignResp = await fetch('{{ route('conductor.episodes.presign') }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                        },
+                        body: JSON.stringify({
+                            master_program_id: {{ (int) $radioProgram->master_program_id }},
+                            radio_program_id: {{ (int) $radioProgram->id }},
+                            filename: file.name,
+                            contentType: 'audio/mpeg',
+                            size: file.size,
+                        }),
+                    });
+                    const presignData = await presignResp.json();
+                    if (!presignResp.ok || !presignData.url) {
+                        throw new Error(presignData.error || 'No se pudo autorizar la subida directa a R2.');
+                    }
+
+                    statusEl.textContent = 'Subiendo audio directamente a R2...';
+                    await new Promise((resolve, reject) => {
+                        const xhr = new XMLHttpRequest();
+                        activeXhr = xhr;
+                        xhr.open('PUT', presignData.url, true);
+                        xhr.setRequestHeader('Content-Type', 'audio/mpeg');
+                        xhr.upload.onprogress = (e) => {
+                            if (e.lengthComputable) {
+                                const pct = Math.round((e.loaded / e.total) * 100);
+                                pctEl.textContent = pct + '%';
+                                barEl.style.width = pct + '%';
+                            }
+                        };
+                        xhr.onload = () => { activeXhr = null; xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error('HTTP ' + xhr.status)); };
+                        xhr.onerror = () => { activeXhr = null; reject(new Error('Error de red al subir a R2.')); };
+                        xhr.onabort = () => { activeXhr = null; reject(new Error('Subida cancelada.')); };
+                        xhr.send(file);
+                    });
+
+                    r2KeyInput.value = presignData.key;
+                    tokenInput.value = presignData.upload_token;
+                    statusEl.textContent = 'Audio subido a R2 (' + file.name + ').';
+                    pctEl.textContent = '100%';
+                    barEl.style.width = '100%';
+                    cancelBtn.classList.add('hidden');
+                    uploading = false;
+                    return true;
+                } catch (err) {
+                    statusEl.textContent = 'Error: ' + err.message;
+                    retryBtn.classList.remove('hidden');
+                    cancelBtn.classList.add('hidden');
+                    uploading = false;
+                    return false;
+                }
+            }
+
+            cancelBtn?.addEventListener('click', () => { if (activeXhr) activeXhr.abort(); });
+            retryBtn?.addEventListener('click', () => { const f = fileInput.files && fileInput.files[0]; if (f) uploadToR2(f); });
+
+            async function handleAction(action) {
+                if (uploading) return;
+                actionInput.value = action;
+                const file = fileInput.files && fileInput.files[0];
+                if (file && !r2KeyInput.value) {
+                    const ok = await uploadToR2(file);
+                    if (!ok) return;
+                }
+                if (r2KeyInput.value) fileInput.value = '';
+                form.submit();
+            }
+
+            draftBtn?.addEventListener('click', () => handleAction('draft'));
+            submitBtn?.addEventListener('click', () => handleAction('submit'));
+        })();
+    </script>
 </body>
 </html>
 

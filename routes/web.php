@@ -209,6 +209,10 @@ Route::prefix('conductores')->name('conductor.')->group(function (): void {
     Route::middleware('guest')->group(function (): void {
         Route::get('/login', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'showLogin'])->name('login');
         Route::post('/login', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'login'])->middleware('throttle:login')->name('login.store');
+        Route::get('/forgot-password', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'showForgotPasswordForm'])->name('password.request');
+        Route::post('/forgot-password', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'sendResetLinkEmail'])->middleware('throttle:6,1')->name('password.email');
+        Route::get('/reset-password/{token}', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'showResetPasswordForm'])->name('password.reset');
+        Route::post('/reset-password', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'resetPassword'])->middleware('throttle:6,1')->name('password.update');
     });
 
     Route::post('/logout', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'logout'])->middleware('auth')->name('logout');
@@ -405,6 +409,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::get('/publicados/imprimir', 'publishedPrint')->name('published.print');
         Route::get('/entregas-y-emisiones', [AdminPodcastDeliveryReportController::class, 'index'])->name('deliveries.index');
         Route::get('/entregas-y-emisiones/imprimir', [AdminPodcastDeliveryReportController::class, 'print'])->name('deliveries.print');
+        Route::post('/conductor-portal/toggle', 'toggleConductorPortal')->name('conductor-portal.toggle');
         Route::get('/recent', 'recentUploadsFragment')->name('recent');
         Route::post('/presign', [AdminPodcastPresignController::class, 'presign'])->name('presign');
         Route::post('/chunk', [AdminPodcastChunkUploadController::class, 'uploadChunk'])->name('chunk');

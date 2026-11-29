@@ -210,6 +210,23 @@ final class PodcastUploadController extends Controller
         ]);
     }
 
+    public function toggleConductorPortal(Request $request): RedirectResponse
+    {
+        $current = filter_var(
+            ExternalProgramSetting::getValue('conductor_portal_enabled', '1'),
+            FILTER_VALIDATE_BOOLEAN
+        );
+        $next = ! $current;
+        ExternalProgramSetting::setValue('conductor_portal_enabled', $next ? '1' : '0');
+
+        return back()->with(
+            'status',
+            $next
+                ? 'Portal de productores habilitado.'
+                : 'Portal de productores desactivado. Las demás funciones (subida admin, recepción externa, RadioBOSS, Archive.org y DV-1) continúan operando con normalidad.'
+        );
+    }
+
     /**
      * @return array<string, mixed>
      */

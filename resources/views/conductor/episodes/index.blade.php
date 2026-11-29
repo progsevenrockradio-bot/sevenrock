@@ -65,12 +65,16 @@
                                 {{ $ep->masterProgram?->nombre }} · Emisión: {{ optional($ep->fecha_emision)->format('d/m/Y') }} · Versión v{{ (int) ($ep->editorial_version ?: 1) }}
                             </div>
                             <div class="mt-2 text-xs text-amber-300">
-                                @if ($ep->editorial_status === 'pending_editorial_review')
+                                @if ($ep->editorial_status === 'draft')
+                                    <span class="text-sky-300">Borrador guardado (sin enviar a revisión)</span>
+                                @elseif ($ep->editorial_status === 'pending_editorial_review')
                                     Recibido, pendiente de revisión editorial
+                                @elseif ($ep->editorial_status === 'changes_requested')
+                                    Observaciones editoriales pendientes de corrección
                                 @elseif ($ep->editorial_status === 'retained_incident')
                                     Retenido para revisión editorial por incidencia
                                 @elseif ($ep->editorial_status === 'approved')
-                                    Aprobado editorialmente
+                                    <span class="text-emerald-300">Aprobado editorialmente</span>
                                 @endif
                             </div>
                         </div>
@@ -80,7 +84,9 @@
                                 <a href="{{ $ep->publicShareUrl() }}" target="_blank" rel="noopener" class="lucille-button text-xs" title="Abrir ficha pública">Ficha pública</a>
                             @endif
                             <a href="{{ route('conductor.episodes.show', $ep) }}" class="lucille-button text-xs">Ver estado</a>
-                            <a href="{{ route('conductor.episodes.edit', $ep) }}" class="lucille-button text-xs">Modificar</a>
+                            @if (! $ep->isApproved() && ! $ep->isDelivered())
+                                <a href="{{ route('conductor.episodes.edit', $ep) }}" class="lucille-button text-xs">{{ $ep->editorial_status === 'draft' ? 'Continuar borrador' : 'Modificar' }}</a>
+                            @endif
                         </div>
                     </div>
                 @empty

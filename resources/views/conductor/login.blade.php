@@ -14,6 +14,12 @@
             <p class="mt-2 text-xs text-[#7b7b7b]">Acceso exclusivo para entrega de episodios de tus programas autorizados.</p>
         </div>
 
+        @if (session('status'))
+            <div class="mb-5 border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                {{ session('status') }}
+            </div>
+        @endif
+
         <form action="{{ route('conductor.login.store') }}" method="POST" class="space-y-5">
             @csrf
 
@@ -30,6 +36,12 @@
             </div>
 
             <button type="submit" class="lucille-button-solid w-full justify-center">Iniciar sesión</button>
+
+            <div class="pt-2 text-center">
+                <a href="{{ route('conductor.password.request') }}" class="text-xs text-[#9a9a9a] hover:text-white underline">
+                    ¿Olvidaste o necesitas establecer tu contraseña?
+                </a>
+            </div>
         </form>
     </div>
 </body>
