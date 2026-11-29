@@ -160,6 +160,32 @@ class AdminPodcastEditorialController extends Controller
                 ], 409);
             }
 
+            if ($locked->isCancelled()) {
+                $message = 'Esta entrega fue cancelada y no puede aprobarse ni procesarse.';
+
+                if ($request->expectsJson()) {
+                    return response()->json([
+                        'success' => false,
+                        'code' => 'cancelled',
+                        'message' => $message,
+                    ], 409);
+                }
+
+                return response()->view('admin.podcast-uploads.editorial-email-confirm', [
+                    'episode' => $locked,
+                    'radioProgram' => $locked,
+                    'state' => 'cancelled',
+                    'versionMatches' => false,
+                    'alreadyApprovedForThisVersion' => false,
+                    'requestedVersion' => $requestedVersion,
+                    'requestedToken' => $requestedToken,
+                    'currentVersion' => $currentVersion,
+                    'message' => $message,
+                    'postApproveUrl' => null,
+                    'postActionUrl' => null,
+                ], 409);
+            }
+
             if ($locked->editorial_status === RadioProgram::EDITORIAL_STATUS_APPROVED && (int) $locked->editorial_approved_version === $currentVersion) {
                 $message = sprintf('La versión v%d de este episodio ya fue aprobada anteriormente.', $currentVersion);
 
@@ -583,6 +609,14 @@ class AdminPodcastEditorialController extends Controller
 
                 return $request->expectsJson()
                     ? response()->json(['success' => false, 'code' => 'version_superseded', 'message' => $msg], 409)
+                    : back()->withErrors(['version' => $msg]);
+            }
+
+            if ($locked->isCancelled()) {
+                $msg = 'Esta entrega fue cancelada y no puede aprobarse ni procesarse.';
+
+                return $request->expectsJson()
+                    ? response()->json(['success' => false, 'code' => 'cancelled', 'message' => $msg], 409)
                     : back()->withErrors(['version' => $msg]);
             }
 

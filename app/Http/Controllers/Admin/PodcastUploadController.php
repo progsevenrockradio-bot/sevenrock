@@ -76,6 +76,7 @@ final class PodcastUploadController extends Controller
         ];
 
         $maxEpisodes = RadioProgram::query()
+            ->excludingCancelled()
             ->select('master_program_id')
             ->selectRaw('MAX(numero_episodio) as max_ep')
             ->whereNotNull('master_program_id')
@@ -141,7 +142,7 @@ final class PodcastUploadController extends Controller
         if ($selectedProgramId) {
             $suggestedEpisodeNumber = max(
                 1,
-                ((int) RadioProgram::query()->where('master_program_id', (int) $selectedProgramId)->max('numero_episodio')) + 1
+                ((int) RadioProgram::query()->excludingCancelled()->where('master_program_id', (int) $selectedProgramId)->max('numero_episodio')) + 1
             );
         }
 
@@ -917,6 +918,7 @@ final class PodcastUploadController extends Controller
     private function nextEpisodeNumber(MasterProgram $master): int
     {
         $max = (int) RadioProgram::query()
+            ->excludingCancelled()
             ->where('master_program_id', $master->id)
             ->max('numero_episodio');
 

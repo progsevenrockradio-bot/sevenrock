@@ -64,6 +64,13 @@ class ProcessMp3Job implements ShouldQueue
 
         try {
             $radioProgram = $this->radioProgram->fresh(['masterProgram']) ?? $this->radioProgram;
+            if ($radioProgram->isCancelled()) {
+                Log::warning('ProcessMp3Job omitido: la entrega está cancelada.', [
+                    'radio_program_id' => $radioProgram->id,
+                    'editorial_status' => $radioProgram->editorial_status,
+                ]);
+                return;
+            }
             $master = $radioProgram->masterProgram
                 ?: MasterProgram::query()->find($radioProgram->master_program_id);
 

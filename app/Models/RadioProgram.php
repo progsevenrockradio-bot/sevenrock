@@ -20,6 +20,7 @@ class RadioProgram extends Model
     public const EDITORIAL_STATUS_APPROVED = 'approved';
     public const EDITORIAL_STATUS_APPROVED_AUTONOMOUS = 'approved_autonomous';
     public const EDITORIAL_STATUS_CHANGES_REQUESTED = 'changes_requested';
+    public const EDITORIAL_STATUS_CANCELLED = 'cancelled';
 
     protected $table = 'radio_programs';
 
@@ -333,6 +334,19 @@ class RadioProgram extends Model
             || $this->radioboss_status === 'radioboss_verified';
     }
 
+    public function isCancelled(): bool
+    {
+        return trim((string) $this->editorial_status) === self::EDITORIAL_STATUS_CANCELLED;
+    }
+
+    public function scopeExcludingCancelled($query)
+    {
+        return $query->where(static function ($inner): void {
+            $inner->whereNull('editorial_status')
+                ->orWhere('editorial_status', '!=', self::EDITORIAL_STATUS_CANCELLED);
+        });
+    }
+
     public function isEditorialApproved(): bool
     {
         return in_array(
@@ -376,7 +390,9 @@ class RadioProgram extends Model
                 'status' => $editorialStatus,
                 'description' => $this->isEditorialApproved()
                     ? 'Aprobado editorialmente (v' . (int) ($this->editorial_version ?: 1) . ')'
-                    : ($editorialStatus === self::EDITORIAL_STATUS_RETAINED ? 'Retenido por incidencia para revisión' : 'Pendiente de revisión editorial'),
+                    : ($editorialStatus === self::EDITORIAL_STATUS_CANCELLED
+                        ? 'Cancelado (retirado sin emisión ni procesamiento)'
+                        : ($editorialStatus === self::EDITORIAL_STATUS_RETAINED ? 'Retenido por incidencia para revisión' : 'Pendiente de revisión editorial')),
                 'is_approved' => $this->isEditorialApproved(),
                 'version' => (int) ($this->editorial_version ?: 1),
                 'approved_version' => $this->editorial_approved_version,

@@ -75,6 +75,8 @@
                                     Retenido para revisión editorial por incidencia
                                 @elseif ($ep->editorial_status === 'approved')
                                     <span class="text-emerald-300">Aprobado editorialmente</span>
+                                @elseif ($ep->editorial_status === 'cancelled')
+                                    <span class="text-[#9a9a9a]">Cancelado (prueba retirada)</span>
                                 @endif
                             </div>
                         </div>
@@ -84,7 +86,7 @@
                                 <a href="{{ $ep->publicShareUrl() }}" target="_blank" rel="noopener" class="lucille-button text-xs" title="Abrir ficha pública">Ficha pública</a>
                             @endif
                             <a href="{{ route('conductor.episodes.show', $ep) }}" class="lucille-button text-xs">Ver estado</a>
-                            @if (! $ep->isApproved() && ! $ep->isDelivered())
+                            @if (! $ep->isCancelled() && ! $ep->isApproved() && ! $ep->isDelivered())
                                 <a href="{{ route('conductor.episodes.edit', $ep) }}" class="lucille-button text-xs">{{ $ep->editorial_status === 'draft' ? 'Continuar borrador' : 'Modificar' }}</a>
                             @endif
                         </div>

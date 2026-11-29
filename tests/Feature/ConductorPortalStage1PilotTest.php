@@ -481,5 +481,89 @@ final class ConductorPortalStage1PilotTest extends TestCase
         $this->get('/conductores')->assertStatus(503);
         $this->actingAs($pilot)->get('/conductores')->assertStatus(503);
     }
+
+    public function test_cancelled_test_episode_releases_episode_number_preserves_history_and_blocks_processing(): void
+    {
+        Bus::fake();
+        Mail::fake();
+
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'dia_transmision' => 'JUEVES',
+            'hora_transmision' => '18:00:00',
+            'timezone' => 'America/Caracas',
+            'editorial_mode' => MasterProgram::EDITORIAL_MODE_MANDATORY,
+            'activo' => true,
+        ]);
+
+        $pilot = User::factory()->create(['is_conductor' => true]);
+        $polucion->authorizeConductor($pilot, null);
+
+        // Episodio real 55 emitido
+        RadioProgram::query()->create([
+            'master_program_id' => $polucion->id,
+            'numero_episodio' => 55,
+            'titulo_programa' => 'POLUCION',
+            'live_title' => 'POLUCION!!',
+            'conductor' => 'Jose Font',
+            'dia_transmision' => 'JUEVES',
+            'hora_inicio' => '18:00:00',
+            'hora_fin' => '20:00:00',
+            'pais' => 'Venezuela',
+            'fecha_emision' => '2026-11-26',
+            'editorial_status' => RadioProgram::EDITORIAL_STATUS_NOT_REQUIRED,
+            'delivery_status' => 'delivery_verified',
+            'enviado_radioboss' => true,
+            'radioboss_status' => 'radioboss_verified',
+            'archive_org_status' => 'archive_verified',
+        ]);
+
+        // Episodio de prueba 56 retirado/cancelado
+        $cancelled = RadioProgram::query()->create([
+            'master_program_id' => $polucion->id,
+            'submitted_by_user_id' => $pilot->id,
+            'numero_episodio' => 56,
+            'titulo_programa' => 'POLUCION',
+            'live_title' => 'Prueba del portal — no emitir',
+            'conductor' => 'Jose Font',
+            'dia_transmision' => 'JUEVES',
+            'hora_inicio' => '18:00:00',
+            'hora_fin' => '20:00:00',
+            'pais' => 'Venezuela',
+            'fecha_emision' => '2026-12-03',
+            'editorial_status' => RadioProgram::EDITORIAL_STATUS_CANCELLED,
+            'delivery_status' => 'cancelled',
+            'radioboss_status' => 'cancelled',
+            'archive_org_status' => 'cancelled',
+            'allow_public_download' => false,
+            'archivo_mp3' => 'podcast-inbox/polucion/prueba.mp3',
+            'archivo_mp3_disk' => 'r2',
+        ]);
+
+        // 1. "Nueva entrega" vuelve a sugerir el episodio 56 (sin renumerar el 55 ni borrar la prueba)
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.create', $polucion))
+            ->assertOk()
+            ->assertSee('value="56"', false);
+
+        // 2. El listado muestra la prueba como cancelada (no pendiente) y bloquea edición
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.index'))
+            ->assertOk()
+            ->assertSee('Prueba del portal — no emitir')
+            ->assertSee('Cancelado (prueba retirada)');
+
+        $this->actingAs($pilot)
+            ->get(route('conductor.episodes.edit', $cancelled))
+            ->assertRedirect(route('conductor.episodes.show', $cancelled))
+            ->assertSessionHas('error');
+
+        // 3. ProcessMp3Job nunca procesa un episodio cancelado
+        (new ProcessMp3Job($cancelled, 'podcast-inbox/polucion/prueba.mp3', false))->handle();
+        $this->assertNull($cancelled->fresh()->processing_started_at);
+        $this->assertSame(RadioProgram::EDITORIAL_STATUS_CANCELLED, $cancelled->fresh()->editorial_status);
+        Bus::assertNothingDispatched();
+        Mail::assertNothingSent();
+    }
 }
 

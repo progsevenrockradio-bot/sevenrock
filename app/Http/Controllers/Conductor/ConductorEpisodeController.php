@@ -434,7 +434,7 @@ class ConductorEpisodeController extends Controller
 
         $nextEpisodeNumber = max(
             1,
-            ((int) RadioProgram::query()->where('master_program_id', $masterProgram->id)->max('numero_episodio')) + 1
+            ((int) RadioProgram::query()->excludingCancelled()->where('master_program_id', $masterProgram->id)->max('numero_episodio')) + 1
         );
 
         $nextEmission = $masterProgram->calculateNextEmission();
@@ -589,7 +589,7 @@ class ConductorEpisodeController extends Controller
 
         $episodeNumber = isset($data['numero_episodio']) && (int) $data['numero_episodio'] > 0
             ? (int) $data['numero_episodio']
-            : max(1, ((int) RadioProgram::query()->where('master_program_id', $master->id)->max('numero_episodio')) + 1);
+            : max(1, ((int) RadioProgram::query()->excludingCancelled()->where('master_program_id', $master->id)->max('numero_episodio')) + 1);
 
         $uploadToken = trim((string) $request->input('upload_token', ''));
         $producerLinks = trim((string) ($data['producer_links'] ?? '')) ?: null;
@@ -1080,7 +1080,7 @@ class ConductorEpisodeController extends Controller
 
     private function isEpisodeLockedForPilotEdit(RadioProgram $episode): bool
     {
-        if ($episode->isApproved() || $episode->isDelivered()) {
+        if ($episode->isCancelled() || $episode->isApproved() || $episode->isDelivered()) {
             return true;
         }
 

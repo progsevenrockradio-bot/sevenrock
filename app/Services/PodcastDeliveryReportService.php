@@ -655,6 +655,15 @@ final class PodcastDeliveryReportService
     private function resolveDistributionStatus(RadioProgram $episode): array
     {
         $editorialStatus = (string) ($episode->editorial_status ?: RadioProgram::EDITORIAL_STATUS_NOT_REQUIRED);
+        if ($editorialStatus === RadioProgram::EDITORIAL_STATUS_CANCELLED) {
+            return [
+                'code' => 'cancelled',
+                'label' => 'Cancelado',
+                'tone' => 'neutral',
+                'detail' => 'Entrega retirada/cancelada; conservada solo como historial y bloqueada para emisión.',
+            ];
+        }
+
         $isProcessedInR2 = $episode->isProcessedInR2();
 
         $hasAudioFailed = ! $episode->isProcessedPath() && (
