@@ -281,6 +281,14 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::match(['POST', 'PUT'], '/{post}/retry-image', 'retryImage')->name('retry-image');
     });
 
+    Route::controller(\App\Http\Controllers\Admin\ContentTrashController::class)->prefix('content-trash')->name('content-trash.')->group(function():void {
+        Route::get('/', 'index')->name('index');
+        Route::delete('/posts/{post}', 'trashPost')->name('posts.move');
+        Route::delete('/releases/{newRelease}', 'trashRelease')->name('releases.move');
+        Route::post('/posts/{post}/restore', 'restorePost')->withTrashed()->name('posts.restore');
+        Route::post('/releases/{newRelease}/restore', 'restoreRelease')->withTrashed()->name('releases.restore');
+    });
+
     // FASE 6: Bandeja Editorial, Fuentes e Incidencias
     Route::controller(\App\Http\Controllers\Admin\AdminEditorialController::class)->prefix('editorial')->name('editorial.')->group(function (): void {
         Route::get('/', 'index')->name('index');

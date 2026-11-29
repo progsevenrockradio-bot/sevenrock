@@ -249,7 +249,7 @@ class ReleaseEmailIntakeService
             : Carbon::parse((string) ($payload['received_at'] ?? now()));
 
         // 1. Deduplicación estricta por Message-ID (nunca sobrescribe ni duplica)
-        if ($messageId !== '' && NewRelease::query()->where('source_message_id', $messageId)->exists()) {
+        if ($messageId !== '' && NewRelease::withTrashed()->where('source_message_id', $messageId)->exists()) {
             return [
                 'outcome' => 'duplicate',
                 'release' => null,
@@ -611,7 +611,7 @@ class ReleaseEmailIntakeService
         $base = Str::slug($source) ?: 'lanzamiento-'.now()->format('YmdHis');
         $slug = $base;
         $counter = 1;
-        while (NewRelease::query()->where('slug', $slug)->exists()) {
+        while (NewRelease::withTrashed()->where('slug', $slug)->exists()) {
             $slug = $base.'-'.$counter;
             $counter++;
         }

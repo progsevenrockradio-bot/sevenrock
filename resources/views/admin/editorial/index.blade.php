@@ -403,6 +403,7 @@
             </div>
         </div>
 
+        <a href="{{ route('admin.content-trash.index', ['kind'=>'posts', 'type'=>$currentType]) }}" class="text-primary underline">Papelera de Noticias y Efemérides</a>
         {{-- Pestañas Principales (Por revisar / Publicadas / Rechazadas) --}}
         <div class="rounded-xl border border-white/10 bg-[#101012] p-2 shadow-xl">
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2" role="tablist" aria-label="Estados de la Bandeja Editorial">
@@ -884,6 +885,7 @@
                                 {{-- Acciones --}}
                                 <td class="p-3.5 sm:pr-5 align-top text-right">
                                     <div class="flex items-center justify-end gap-1.5">
+                                        <x-content-trash-action :item="$post" kind="posts" />
                                         <button 
                                             type="button" 
                                             @click="openQuickView({{ $post->id }})"

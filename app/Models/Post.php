@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Schema;
 class Post extends Model
 {
     use Auditable;
+    use \Illuminate\Database\Eloquent\SoftDeletes;
 
     protected static function booted(): void
     {
@@ -82,6 +83,7 @@ class Post extends Model
     protected function casts(): array
     {
         return [
+            'trash_snapshot'=>'array',
             'categories' => 'array',
             'tags' => 'array',
             'published_at' => 'datetime',

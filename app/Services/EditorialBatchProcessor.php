@@ -181,7 +181,14 @@ class EditorialBatchProcessor
 
             $existingPost = null;
             if ($existingMeta && $existingMeta->post_id) {
-                $existingPost = Post::find($existingMeta->post_id);
+                $existingPost = Post::withTrashed()->find($existingMeta->post_id);
+            }
+
+            if ($existingPost?->trashed()) {
+                $skippedCount++;
+                $processedElements[]=$elemId;
+                $elementsDetail[$elemId]=['action'=>'skipped_trashed','post_id'=>$existingPost->id,'status'=>'trashed','published'=>false,'revision'=>false,'reason'=>'Retirado manualmente a la papelera; no reimportar ni publicar.'];
+                continue;
             }
 
             // CASO A: Lote idéntico ya procesado previamente (mismo hash)
@@ -328,7 +335,7 @@ class EditorialBatchProcessor
 
                 $slug = Str::slug($title);
                 if (! $existingPost) {
-                    $slugCount = Post::where('slug', $slug)->count();
+                    $slugCount = Post::withTrashed()->where('slug', $slug)->count();
                     if ($slugCount > 0) {
                         $slug = "{$slug}-" . Str::lower(substr($elemId, -3));
                     }

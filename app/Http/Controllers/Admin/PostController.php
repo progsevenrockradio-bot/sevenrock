@@ -268,10 +268,10 @@ class PostController extends Controller
     }
     public function destroy(Post $post): RedirectResponse
     {
-        $this->deleteUploaded($post->featured_image);
-        $post->delete();
+        abort_unless(auth()->user()?->hasAdminAccess(),403);
+        app(\App\Services\ContentTrashService::class)->move($post);
 
-        return redirect()->route('admin.posts.index')->with('status', 'Post deleted.');
+        return redirect()->route('admin.posts.index')->with('status', 'Contenido enviado a la papelera; archivos conservados.');
     }
 
     public function retryImage(Post $post, \App\Services\PostImageResolver $resolver): RedirectResponse

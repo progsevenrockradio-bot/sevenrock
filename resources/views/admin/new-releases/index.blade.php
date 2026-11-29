@@ -24,7 +24,8 @@
                 <h1 class="font-display text-2xl sm:text-3xl uppercase tracking-wider text-[#dcdcdc]">Bandeja de Nuevos Lanzamientos</h1>
                 <p class="mt-1 text-sm text-gray-400">Revisión unificada de propuestas por correo, maquetas de /submissions y altas manuales.</p>
             </div>
-            <div class="flex flex-wrap items-center gap-2.5">
+            <a href="{{ route('admin.content-trash.index', ['kind'=>'releases']) }}" class="text-primary underline">Papelera de lanzamientos</a>
+    <div class="flex flex-wrap items-center gap-2.5">
                 <button
                     type="button"
                     @click="intakeOpen = !intakeOpen"
@@ -328,6 +329,7 @@
                                             </form>
                                         @endif
 
+                                        <x-content-trash-action :item="$release" kind="releases" />
                                         <a href="{{ route('admin.new-releases.edit', $release) }}" class="inline-flex items-center h-8 px-3 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 text-gray-200 text-xs font-medium">
                                             Editar
                                         </a>

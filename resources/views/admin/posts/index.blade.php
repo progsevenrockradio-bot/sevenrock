@@ -99,16 +99,16 @@
                                         action="{{ route('admin.posts.destroy', $post) }}"
                                         method="POST"
                                         class="inline"
-                                        data-confirm="¿Eliminar este artículo definitivamente?"
-                                        data-confirm-title="Eliminar artículo"
-                                        data-confirm-action="Eliminar"
+                                        data-confirm="¿Enviar este artículo a la papelera? Se retirará de la web y podrás restaurarlo como borrador."
+                                        data-confirm-title="Enviar a la papelera"
+                                        data-confirm-action="Enviar a papelera"
                                         data-confirm-tone="danger"
                                     >
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-rose-900/40 bg-rose-950/20 hover:bg-rose-900/30 text-rose-300 text-xs font-medium transition-all">
                                             <svg class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                                            <span>Eliminar</span>
+                                            <span>A papelera</span>
                                         </button>
                                     </form>
                                 </div>
@@ -131,4 +131,5 @@
             {{ $posts->links('vendor.pagination.tailwind') }}
         </div>
     @endif
+<a href="{{ route('admin.content-trash.index', ['kind'=>'posts']) }}" class="text-primary underline">Abrir papelera de Noticias y Efemérides</a>
 </x-layouts.admin>

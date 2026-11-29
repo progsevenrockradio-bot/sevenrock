@@ -185,7 +185,7 @@ class NewReleaseController extends Controller
         $slug = ($data['slug'] ?? null) ?: Str::slug($data['title'].'-'.$data['artist_name']);
         $originalSlug = $slug;
         $counter = 1;
-        while (NewRelease::query()->where('slug', $slug)->exists()) {
+        while (NewRelease::withTrashed()->where('slug', $slug)->exists()) {
             $slug = $originalSlug.'-'.$counter;
             $counter++;
         }
@@ -253,7 +253,7 @@ class NewReleaseController extends Controller
             $slug = ($data['slug'] ?? null) ?: Str::slug($data['title'].'-'.$data['artist_name']);
             $originalSlug = $slug;
             $counter = 1;
-            while (NewRelease::query()->where('slug', $slug)->where('id', '!=', $lockedRelease->id)->exists()) {
+            while (NewRelease::withTrashed()->where('slug', $slug)->where('id', '!=', $lockedRelease->id)->exists()) {
                 $slug = $originalSlug.'-'.$counter;
                 $counter++;
             }
@@ -565,11 +565,10 @@ class NewReleaseController extends Controller
 
     public function destroy(NewRelease $newRelease): RedirectResponse
     {
-        $this->deleteUploaded($newRelease->cover_image);
-        $this->deleteUploaded($newRelease->audio_path);
-        $newRelease->delete();
+        abort_unless(auth()->user()?->hasAdminAccess(),403);
+        app(\App\Services\ContentTrashService::class)->move($newRelease);
 
-        return redirect()->route('admin.new-releases.index')->with('status', 'Lanzamiento eliminado con éxito.');
+        return redirect()->route('admin.new-releases.index')->with('status', 'Lanzamiento enviado a la papelera; archivos conservados.');
     }
 
     private function applyTabScope(Builder $query, string $tab): Builder

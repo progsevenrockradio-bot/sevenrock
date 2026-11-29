@@ -51,7 +51,11 @@ class ReleasePromoterNotice
                 }
             });
         }
-        $events = DB::table('release_telegram_events')->where('event', 'promoter_email')->whereNull('notified_at')->where('payload->status', 'pending')->orderBy('id')->limit(20)->get();
+        $events = DB::table('release_telegram_events')->where('event', 'promoter_email')->whereNull('notified_at')->where('payload->status', 'pending')
+            ->whereExists(function ($q) {
+                $q->selectRaw('1')->from('new_releases')->whereColumn('new_releases.id', 'release_telegram_events.new_release_id')->whereNull('new_releases.deleted_at')->where('new_releases.is_active', true);
+            })
+            ->orderBy('id')->limit(20)->get();
         $accepted = 0;
         $review = DB::table('release_telegram_events')->where('event', 'promoter_email')->whereIn('payload->status', ['requires_review', 'sending'])->count();
         foreach ($events as $e) {

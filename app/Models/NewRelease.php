@@ -17,6 +17,7 @@ use Illuminate\Support\Facades\Log;
 class NewRelease extends Model
 {
     use Auditable;
+    use \Illuminate\Database\Eloquent\SoftDeletes;
 
     protected static function booted(): void
     {
@@ -117,6 +118,7 @@ class NewRelease extends Model
     protected function casts(): array
     {
         return [
+            'trash_snapshot'=>'array',
             'released_at'        => 'date',
             'announced_at'       => 'date',
             'published_at'       => 'datetime',
@@ -174,7 +176,7 @@ class NewRelease extends Model
 
     public function isPubliclyAccessible(): bool
     {
-        if (! $this->is_active) {
+        if ($this->trashed() || ! $this->is_active) {
             return false;
         }
 
