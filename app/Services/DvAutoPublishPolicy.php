@@ -186,12 +186,14 @@ class DvAutoPublishPolicy
             return $this->rejection('Evidencia editorial incompleta: falta declaración de afirmaciones contrastadas/verificadas.');
         }
 
-        if ($discrepancias !== '' && ! in_array(strtoupper($discrepancias), ['NINGUNA', 'NONE', 'RESUELTA', 'RESUELTAS'], true)) {
+        $normalizedDiscrepancias = strtoupper(trim($discrepancias, " \t\n\r\0\x0B.;:"));
+        if ($normalizedDiscrepancias !== '' && ! in_array($normalizedDiscrepancias, ['NINGUNA', 'NONE', 'RESUELTA', 'RESUELTAS'], true)) {
             return $this->rejection("Discrepancias editoriales pendientes de resolución en la investigación: '{$discrepancias}'");
         }
 
         if ($tipo === 'NOTICIA') {
-            if ($corroboracion === '' || strtoupper($corroboracion) === 'NINGUNA') {
+            $normalizedCorroboracion = strtoupper(trim($corroboracion, " \t\n\r\0\x0B.;:"));
+            if ($normalizedCorroboracion === '' || $normalizedCorroboracion === 'NINGUNA') {
                 return $this->rejection(
                     'Evidencia editorial insuficiente: las noticias requieren corroboración independiente acreditada (fuente secundaria o contrastación declarada).'
                 );
