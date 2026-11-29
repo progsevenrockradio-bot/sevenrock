@@ -40,6 +40,27 @@
     </details>
 @endif
 
+@if ($isEdit && $newRelease->origin === 'email')
+    @php
+        $noticeService=app(\App\Services\ReleaseIntake\ReleasePromoterNotice::class);
+        $noticeRecipient=$noticeService->recipientFor($newRelease);
+        $noticeStatus=$noticeService->statusFor($newRelease);
+    @endphp
+    <x-card class="mb-lg">
+        <p class="font-semibold">Aviso de publicación al promotor</p>
+        <p>Destinatario confirmado desde el correo original: <strong>{{ $noticeRecipient ?: 'Sin destinatario autenticado y autorizado; no se enviará.' }}</strong></p>
+        <p>{{ $noticeService->enabled() ? 'Activo: se enviará después de aprobar y publicar.' : 'Avisos al promotor pausados.' }}</p>
+        @if($noticeStatus)
+            <p>Envío: {{ ['pending'=>'Pendiente de envío','sending'=>'Envío iniciado; confirmación pendiente','accepted_smtp'=>'Aceptado por el servidor de correo','accepted_transport'=>'Aceptado por el servicio de correo','requires_review'=>'Envío no confirmado: requiere revisión'][$noticeStatus['status']] ?? 'Requiere revisión' }} · Para: {{ $noticeStatus['recipient'] }}</p>
+            <p>{{ $noticeStatus['last_error'] }}</p>
+            @if(in_array($noticeStatus['status'], ['accepted_smtp','accepted_transport']))
+                <p>Aceptado para envío. Esto no confirma llegada a la bandeja del destinatario.</p>
+            @endif
+        @endif
+        <a href="{{ route('admin.new-releases.publication-notice', $newRelease) }}" class="text-primary underline" target="_blank" rel="noopener">Ver el correo que recibirá el promotor</a>
+    </x-card>
+@endif
+
 @if ($isEdit && filled($newRelease->proposal_summary))
     <div class="mb-5 rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs text-gray-300 space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-2">

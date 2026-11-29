@@ -136,6 +136,6 @@ class ReleaseTelegramDigest
             }
         }
 
-        return ['sent' => $sent, 'pending' => DB::table('release_telegram_events')->whereNull('notified_at')->count()];
+        return ['sent' => $sent, 'pending' => DB::table('release_telegram_events')->whereIn('event',['pending','published','failed'])->whereNull('notified_at')->count()];
     }
 }

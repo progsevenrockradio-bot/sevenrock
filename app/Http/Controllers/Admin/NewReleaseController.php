@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Mail\NewReleasePublishedMail;
 use App\Models\NewRelease;
 use App\Models\RadioArtist;
 use App\Models\ReleaseIntakeSender;
@@ -12,6 +13,7 @@ use App\Models\ReleaseIntakeSetting;
 use App\Services\EmailSafetyValidator;
 use App\Services\FileUploadService;
 use App\Services\NewReleaseBroadcastApprover;
+use App\Services\ReleaseIntake\ReleasePromoterNotice;
 use App\Services\ReleaseIntake\ReleaseSocialLinks;
 use App\Services\ReleaseIntake\ReleaseTelegramDigest;
 use App\Services\ReleaseScheduleManager;
@@ -127,6 +129,7 @@ class NewReleaseController extends Controller
             'since_date' => ReleaseIntakeSetting::getValue('since_date', ''),
             'use_external_ai' => ReleaseIntakeSetting::useExternalAi(),
             'telegram_enabled' => filter_var(ReleaseIntakeSetting::getValue('telegram_enabled', '0'), FILTER_VALIDATE_BOOLEAN),
+            'promoter_email_enabled' => filter_var(ReleaseIntakeSetting::getValue('promoter_email_enabled', '0'), FILTER_VALIDATE_BOOLEAN),
         ];
 
         $intakeSenders = Schema::hasTable('release_intake_senders')
@@ -215,6 +218,18 @@ class NewReleaseController extends Controller
 
         return redirect()->route('admin.new-releases.index', ['tab' => $data['is_active'] ? 'published' : 'pending_review'])
             ->with('status', 'Lanzamiento creado con éxito.');
+    }
+
+    public function publicationNoticePreview(NewRelease $newRelease): View
+    {
+        $service = app(ReleasePromoterNotice::class);
+
+        return view('admin.new-releases.publication-notice', [
+            'newRelease' => $newRelease,
+            'recipient' => $service->recipientFor($newRelease),
+            'sender' => config('mail.from.address'),
+            'mailHtml' => (new NewReleasePublishedMail($newRelease))->render(),
+        ]);
     }
 
     public function edit(NewRelease $newRelease): View
@@ -389,6 +404,7 @@ class NewReleaseController extends Controller
             'since_date' => ['nullable', 'date'],
             'use_external_ai' => ['nullable', 'boolean'],
             'telegram_enabled' => ['nullable', 'boolean'],
+            'promoter_email_enabled' => ['nullable', 'boolean'],
         ]);
 
         $enabled = $request->boolean('enabled', false);
@@ -401,6 +417,11 @@ class NewReleaseController extends Controller
                 ->with('error', 'Para activar la recepción piloto debes indicar el buzón receptor y la fecha de inicio de consulta.');
         }
 
+        $promoterNotices = $request->boolean('promoter_email_enabled', false);
+        if ($promoterNotices && ! filter_var(ReleaseIntakeSetting::getValue('promoter_email_enabled', '0'), FILTER_VALIDATE_BOOLEAN)) {
+            ReleaseIntakeSetting::setValue('promoter_email_since', now()->toDateTimeString());
+        }
+        ReleaseIntakeSetting::setValue('promoter_email_enabled', $promoterNotices ? '1' : '0');
         $alerts = $request->boolean('telegram_enabled', false);
         if ($alerts && ! filter_var(ReleaseIntakeSetting::getValue('telegram_enabled', '0'), FILTER_VALIDATE_BOOLEAN)) {
             ReleaseIntakeSetting::setValue('telegram_since', now()->toDateTimeString());

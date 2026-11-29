@@ -535,7 +535,7 @@ class NewRelease extends Model
             return 'https://www.youtube.com/embed/' . $matches[1] . '?autoplay=0&enablejsapi=1&wmode=transparent&rel=0&showinfo=0';
         }
 
-        return $url;
+        return '';
     }
 
     public function isFromEmailPipeline(): bool

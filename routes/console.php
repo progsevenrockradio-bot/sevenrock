@@ -500,3 +500,5 @@ Schedule::command('releases:telegram-digest')->everyFiveMinutes()->withoutOverla
 
 // Read-only intake; the service enforces configured mailbox, start date and authorized senders.
 Schedule::command('releases:poll-intake')->everyFifteenMinutes()->withoutOverlapping();
+
+Schedule::command('releases:notify-promoters')->everyFiveMinutes()->withoutOverlapping();

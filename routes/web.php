@@ -352,6 +352,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::patch('/intake/senders/{sender}/toggle', 'toggleIntakeSender')->name('intake.senders.toggle');
         Route::delete('/intake/senders/{sender}', 'destroyIntakeSender')->name('intake.senders.destroy');
         Route::get('/{newRelease}/edit', 'edit')->name('edit');
+        Route::get('/{newRelease}/publication-notice', 'publicationNoticePreview')->name('publication-notice');
         Route::put('/{newRelease}', 'update')->name('update');
         Route::delete('/{newRelease}', 'destroy')->name('destroy');
         Route::post('/{newRelease}/approve', 'approve')->name('approve');
