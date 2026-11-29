@@ -497,3 +497,6 @@ Schedule::command('talents:send-expiry-warnings')
 
 // Independent release summaries: manual approval remains mandatory.
 Schedule::command('releases:telegram-digest')->everyFiveMinutes()->withoutOverlapping();
+
+// Read-only intake; the service enforces configured mailbox, start date and authorized senders.
+Schedule::command('releases:poll-intake')->everyFifteenMinutes()->withoutOverlapping();
