@@ -308,7 +308,7 @@
     @endphp
 
     @if ($showSocialFlyout && $socialLinks->isNotEmpty())
-        <aside class="social-flyout" aria-label="Redes sociales" x-data="{ open: false }" @click.outside="open = false" :class="{ 'is-open': open }">
+        <aside class="social-flyout" aria-label="Redes sociales" x-data="{ open: false }" @click.outside="open = false" @mobile-menu-toggle.window="if ($event.detail?.open) open = false" :class="{ 'is-open': open }">
             <div class="social-flyout__inner">
                 <button type="button" class="social-flyout__tab" @click="open = !open" :aria-expanded="open ? 'true' : 'false'" aria-label="Abrir panel de redes sociales">
                     Social

@@ -2,7 +2,7 @@
     <x-sections.page-heading
         title="Muro del Rock"
         image="assets/lucille/headers/muro-del-rock-header.jpg"
-        overlay="rgba(16,16,18,.86)"
+        overlay="linear-gradient(180deg, rgba(16,16,18,.58) 0%, rgba(16,16,18,.74) 100%)"
         :compact="true"
         :contained-image="false"
     >
@@ -10,10 +10,10 @@
     </x-sections.page-heading>
 
     {{-- Fondo carbón unificado Lucille para el Muro del Rock --}}
-    <div class="relative min-h-screen bg-[#121215] text-[#dcdcdc] font-sans">
-        {{-- Capa de grano/textura sutil Lucille --}}
-        <div class="fixed inset-0 z-0 bg-cover bg-center bg-no-repeat pointer-events-none opacity-20 mix-blend-luminosity" style="background-image: -webkit-image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') 1x, url('{{ asset('assets/lucille/dark-background.jpg') }}') 1x); background-image: image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') type('image/webp'), url('{{ asset('assets/lucille/dark-background.jpg') }}') type('image/jpeg'));"></div>
-        <div class="fixed inset-0 z-0 bg-gradient-to-b from-[#121215]/80 via-[#121215]/90 to-[#121215] pointer-events-none"></div>
+    <div class="relative min-h-screen overflow-hidden bg-[#121215] text-[#dcdcdc] font-sans">
+        {{-- Capa de grano/textura sutil Lucille (acotada al cuerpo, sin cubrir la cabecera) --}}
+        <div class="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat pointer-events-none opacity-20 mix-blend-luminosity" style="background-image: -webkit-image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') 1x, url('{{ asset('assets/lucille/dark-background.jpg') }}') 1x); background-image: image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') type('image/webp'), url('{{ asset('assets/lucille/dark-background.jpg') }}') type('image/jpeg'));"></div>
+        <div class="absolute inset-0 z-0 bg-gradient-to-b from-[#121215]/80 via-[#121215]/90 to-[#121215] pointer-events-none"></div>
 
         <section class="relative z-10 mx-auto max-w-[1180px] px-4 sm:px-6 pt-8 pb-20">
 

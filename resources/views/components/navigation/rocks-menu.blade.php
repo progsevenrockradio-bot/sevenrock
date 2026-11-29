@@ -337,6 +337,7 @@
     <div 
         x-cloak 
         x-show="open" 
+        x-effect="document.body.classList.toggle('mobile-menu-open', open); window.dispatchEvent(new CustomEvent('mobile-menu-toggle', { detail: { open } }));"
         x-trap.noscroll.inert="open"
         @keydown.escape.window="if (open) { open = false; $nextTick(() => $refs.menuTrigger?.focus()); }" 
         x-transition.opacity 
@@ -402,6 +403,26 @@
                 <a href="{{ route('talents.login') }}" class="flex w-full items-center justify-center rounded-full border border-white/20 bg-transparent px-4 py-2.5 text-[10px] font-display font-medium uppercase tracking-[.1em] text-white transition-all duration-300 hover:bg-white/5 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
                     Iniciar Sesión
                 </a>
+
+                @php
+                    $mobileSocialLinks = collect($themeData['social_links'] ?? [])
+                        ->filter(fn (array $s): bool => trim((string) ($s['url'] ?? '')) !== '')
+                        ->values();
+                @endphp
+                @if ($mobileSocialLinks->isNotEmpty())
+                    <div class="pt-4 mt-2 border-t border-white/10">
+                        <p class="mb-3 text-center font-display text-[10px] uppercase tracking-[.22em] text-[#9a9a9a]">Síguenos</p>
+                        <div class="flex flex-wrap items-center justify-center gap-2.5">
+                            @foreach ($mobileSocialLinks as $s)
+                                @php $net = strtolower(trim((string) ($s['network'] ?? 'social'))); @endphp
+                                <a href="{{ trim((string) $s['url']) }}" target="_blank" rel="noopener noreferrer"
+                                   class="rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 font-display text-[10px] uppercase tracking-[.14em] text-[#dcdcdc] transition-colors hover:border-lucille-accent hover:text-white">
+                                    {{ $net === 'x' || $net === 'twitter' ? 'X' : ucfirst($net) }}
+                                </a>
+                            @endforeach
+                        </div>
+                    </div>
+                @endif
             </div>
         </nav>
     </div>

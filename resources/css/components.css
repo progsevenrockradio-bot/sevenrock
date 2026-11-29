@@ -53,10 +53,24 @@ body:not(.lucille-theme-v2) .home-section-texture::before { background-image: no
     position: fixed;
     left: 0;
     top: 50%;
-    z-index: 85;
+    z-index: 35;
     display: block;
     transform: translateY(-50%);
     pointer-events: none;
+    transition: opacity .2s ease, visibility .2s ease;
+}
+/* En móvil (< 1024px) ocultar la pestaña lateral fija para no tapar textos, formularios ni el menú;
+   el acceso a redes se conserva en el menú móvil y en el pie de página. */
+@media (max-width: 1023px) {
+    .social-flyout {
+        display: none !important;
+    }
+}
+/* Cuando el menú móvil/tablet está abierto, el panel Social nunca se superpone a sus opciones */
+body.mobile-menu-open .social-flyout {
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
 }
 .social-flyout:hover,
 .social-flyout:focus-within,
