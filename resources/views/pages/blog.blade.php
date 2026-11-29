@@ -1,5 +1,12 @@
 <x-layouts.site title="Seven Rock Radio - Blog" description="Blog de Seven Rock Radio. Noticias, entrevistas, lanzamientos y todo sobre el mundo del rock y el metal.">
-    <x-sections.page-heading title="Blog" />
+    <x-sections.page-heading
+        title="Blog"
+        subtitle="Noticias, entrevistas, lanzamientos y cultura rock"
+        image="assets/lucille/headers/blog-header.jpg"
+        overlay="rgba(16,16,18,.86)"
+        :compact="true"
+        :contained-image="false"
+    />
 
     <section>
         <div class="lucille-content-box">

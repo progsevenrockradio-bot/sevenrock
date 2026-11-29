@@ -1,25 +1,21 @@
 <x-layouts.site :title="'Seven Rock Radio - Muro del Rock'" description="Descubre bandas y artistas independientes en el Muro del Rock de Seven Rock Radio. Bandas emergentes y música original.">
+    <x-sections.page-heading
+        title="Muro del Rock"
+        image="assets/lucille/headers/muro-del-rock-header.jpg"
+        overlay="rgba(16,16,18,.86)"
+        :compact="true"
+        :contained-image="false"
+    >
+        Directorio y catálogo oficial de bandas y artistas independientes de Seven Rock Radio. ¿Buscas dejar saludos o interactuar en directo con los oyentes? Visita el <a href="{{ route('comunidad.muro') }}" class="text-[var(--lucille-accent-readable,#ff5b52)] hover:underline font-semibold">Muro de la Comunidad</a>.
+    </x-sections.page-heading>
+
     {{-- Fondo carbón unificado Lucille para el Muro del Rock --}}
     <div class="relative min-h-screen bg-[#121215] text-[#dcdcdc] font-sans">
         {{-- Capa de grano/textura sutil Lucille --}}
         <div class="fixed inset-0 z-0 bg-cover bg-center bg-no-repeat pointer-events-none opacity-20 mix-blend-luminosity" style="background-image: -webkit-image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') 1x, url('{{ asset('assets/lucille/dark-background.jpg') }}') 1x); background-image: image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') type('image/webp'), url('{{ asset('assets/lucille/dark-background.jpg') }}') type('image/jpeg'));"></div>
         <div class="fixed inset-0 z-0 bg-gradient-to-b from-[#121215]/80 via-[#121215]/90 to-[#121215] pointer-events-none"></div>
 
-        <section class="relative z-10 mx-auto max-w-[1180px] px-4 sm:px-6 pt-28 md:pt-[136px] pb-20">
-            <!-- Section Header Banner with H1 -->
-            <div class="mb-8 w-full flex flex-col items-center justify-center text-center">
-                <h1 class="lucille-page-title text-center">{!! formatear_titulo('Muro del Rock') !!}</h1>
-                <p class="lucille-page-subtitle text-center mb-6">Directorio y catálogo oficial de bandas y artistas independientes de Seven Rock Radio. ¿Buscas dejar saludos o interactuar en directo con los oyentes? Visita el <a href="{{ route('comunidad.muro') }}" class="text-[var(--lucille-accent-readable,#ff5b52)] hover:underline font-semibold">Muro de la Comunidad</a>.</p>
-                <picture class="w-full">
-                    <source srcset="{{ asset('assets/lucille/muro-del-rock-banner.webp') }}" type="image/webp">
-                    <img src="{{ \App\Models\ThemeSetting::current()->talents_banner_url }}"
-                         alt="Muro del Rock - Seven Rock Radio"
-                         width="1024" height="361"
-                         style="aspect-ratio: 1024 / 361;"
-                         class="w-full h-auto max-w-full rounded-sm border border-white/10 shadow-sm"
-                         loading="eager" fetchpriority="high" decoding="async">
-                </picture>
-            </div>
+        <section class="relative z-10 mx-auto max-w-[1180px] px-4 sm:px-6 pt-8 pb-20">
 
             @php
                 $defaultPlansList = [

@@ -1,5 +1,12 @@
 <x-layouts.site :title="'Seven Rock Radio - '.($pageTitle ?? 'Blog')" :description="$pageDescription ?? 'Blog de Seven Rock Radio. Noticias, entrevistas, lanzamientos y articulos sobre rock y metal.'">
-    <x-sections.page-heading :title="$pageTitle ?? 'Blog'" :subtitle="$pageSubtitle ?? null">
+    <x-sections.page-heading
+        :title="$pageTitle ?? 'Blog'"
+        :subtitle="$pageSubtitle ?? null"
+        image="assets/lucille/headers/blog-header.jpg"
+        overlay="rgba(16,16,18,.86)"
+        :compact="true"
+        :contained-image="false"
+    >
         {{ $pageDescription ?? 'Blog de Seven Rock Radio. Noticias, entrevistas, lanzamientos y articulos sobre rock y metal.' }}
     </x-sections.page-heading>
     @php $ui = $themeAppearance['ui_texts']; @endphp

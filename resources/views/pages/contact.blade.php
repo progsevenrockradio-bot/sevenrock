@@ -4,7 +4,14 @@
         $ui = $themeAppearance['ui_texts'];
     @endphp
 
-    <x-sections.page-heading title="Contacto" subtitle="Escríbenos" overlay="rgba(0,0,0,0)" />
+    <x-sections.page-heading
+        title="Contacto"
+        subtitle="Escríbenos"
+        image="assets/lucille/headers/contacto-header.jpg"
+        overlay="rgba(16,16,18,.86)"
+        :compact="true"
+        :contained-image="false"
+    />
 
     <section class="py-10 md:py-16">
         <div class="lucille-content-box max-w-[1200px] mx-auto px-4 sm:px-6">

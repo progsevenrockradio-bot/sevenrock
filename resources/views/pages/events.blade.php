@@ -2,7 +2,10 @@
     <x-sections.page-heading
         :title="$pageTitle ?? 'Próximos conciertos'"
         :subtitle="$pageSubtitle ?? 'Agenda oficial de rock'"
-        overlay="rgba(0,0,0,0)"
+        image="assets/lucille/headers/conciertos-header.jpg"
+        overlay="rgba(16,16,18,.86)"
+        :compact="true"
+        :contained-image="false"
     />
 
     <section class="py-10 md:py-16">
