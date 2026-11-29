@@ -206,6 +206,8 @@ Route::middleware(['signed', 'auth', 'admin'])->prefix('podcast-editorial/{radio
 
 // Portal de conductores para entrega de episodios con revisión editorial (sin acceso a /admin).
 Route::prefix('conductores')->name('conductor.')->group(function (): void {
+    Route::get('/', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'entry'])->name('entry');
+
     Route::middleware('guest')->group(function (): void {
         Route::get('/login', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'showLogin'])->name('login');
         Route::post('/login', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'login'])->middleware('throttle:login')->name('login.store');

@@ -449,5 +449,37 @@ final class ConductorPortalStage1PilotTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_conductores_entry_route_redirects_and_protections_without_loops(): void
+    {
+        // 1. Sin sesión: redirige a /conductores/login y responde 200 (sin bucle)
+        $guestResponse = $this->get('/conductores');
+        $guestResponse->assertRedirect(route('conductor.login'));
+        $this->get($guestResponse->headers->get('Location'))->assertOk();
+
+        // 2. Usuario autenticado con acceso al portal: redirige a /conductores/entregas y responde 200 (sin bucle)
+        $polucion = MasterProgram::factory()->create([
+            'nombre' => 'POLUCION',
+            'activo' => true,
+        ]);
+        $pilot = User::factory()->create(['is_conductor' => true]);
+        $polucion->authorizeConductor($pilot, null);
+
+        $pilotResponse = $this->actingAs($pilot)->get('/conductores');
+        $pilotResponse->assertRedirect(route('conductor.episodes.index'));
+        $this->actingAs($pilot)->get($pilotResponse->headers->get('Location'))->assertOk();
+
+        // 3. Usuario autenticado sin autorización de conductor: 403 con explicación (sin bucle)
+        $unauthorized = User::factory()->create(['is_conductor' => false]);
+        $this->actingAs($unauthorized)
+            ->get('/conductores')
+            ->assertForbidden();
+
+        // 4. Portal pausado: 503 tanto sin sesión como con conductor autenticado
+        ExternalProgramSetting::setValue('conductor_portal_enabled', '0');
+
+        $this->get('/conductores')->assertStatus(503);
+        $this->actingAs($pilot)->get('/conductores')->assertStatus(503);
+    }
 }
 

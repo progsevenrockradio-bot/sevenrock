@@ -42,6 +42,29 @@ class ConductorEpisodeController extends Controller
     ) {
     }
 
+    public function entry(): RedirectResponse
+    {
+        $portalEnabled = filter_var(
+            \App\Models\ExternalProgramSetting::getValue('conductor_portal_enabled', '1'),
+            FILTER_VALIDATE_BOOLEAN
+        );
+        if (! $portalEnabled) {
+            abort(503, 'El portal de productores está temporalmente desactivado por administración.');
+        }
+
+        if (! Auth::check()) {
+            return redirect()->route('conductor.login');
+        }
+
+        /** @var User|null $user */
+        $user = Auth::user();
+        if (! $user || ! $user->hasConductorAccess()) {
+            abort(403, 'No tienes autorización activa como conductor de programas.');
+        }
+
+        return redirect()->route('conductor.episodes.index');
+    }
+
     public function showLogin(): View
     {
         return view('conductor.login');
