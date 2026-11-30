@@ -905,6 +905,25 @@ class UploadRadiobossJob implements ShouldQueue, ShouldBeUnique
                 }
             }
 
+            // 9.0. Verificación de exclusividad en la carpeta activa: detectar cualquier audio anterior que siga coexistiendo
+            try {
+                foreach ((array) $ftpDisk->files($folder) as $activeAudioFile) {
+                    $activeBase = basename((string) $activeAudioFile);
+                    $activeExt = strtolower(pathinfo($activeBase, PATHINFO_EXTENSION));
+                    if (in_array($activeExt, ['mp3', 'm4a', 'aac', 'ogg', 'wav'], true)
+                        && ! str_starts_with($activeBase, '.tmp_')
+                        && ! str_ends_with($activeBase, '.part')
+                        && strcasecmp($activeBase, $baseName) !== 0
+                    ) {
+                        $normalizedActive = $this->normalizeUtf8String((string) $activeAudioFile);
+                        if (! in_array($normalizedActive, $unrotatedLegacyFiles, true)) {
+                            $unrotatedLegacyFiles[] = $normalizedActive;
+                        }
+                    }
+                }
+            } catch (Throwable) {
+            }
+
             // 9.1. Registro condicional atómico: verificar por segunda vez bajo lock antes de certificar radioboss_verified
             $persistedSuccessfully = $this->completeSuccessfulDelivery(
                 $radioProgram,
@@ -1711,21 +1730,30 @@ class UploadRadiobossJob implements ShouldQueue, ShouldBeUnique
                 'verified_at' => now()->toIso8601String(),
             ];
 
-            if (! empty($unrotatedLegacyFiles)) {
+            $hasUnrotatedFiles = ! empty($unrotatedLegacyFiles);
+            if ($hasUnrotatedFiles) {
+                $unrotatedNames = implode(', ', array_map('basename', $unrotatedLegacyFiles));
+                $metaUpdates['rotation_status'] = 'incomplete';
+                $metaUpdates['rotation_completed'] = false;
                 $metaUpdates['unrotated_legacy_files'] = $unrotatedLegacyFiles;
-                $metaUpdates['coexistence_notice'] = 'Episodio nuevo verificado en destino. Se conservó intacto el episodio anterior legado por restricción de nombres del servidor FTP.';
+                $metaUpdates['coexistence_notice'] = "Sustitución incompleta en RadioBOSS: el episodio nuevo está verificado, pero coexisten archivos anteriores en la carpeta activa ({$unrotatedNames}).";
+                $rotationError = "Sustitución incompleta en RadioBOSS: permanecen archivos anteriores en la carpeta activa ({$unrotatedNames}).";
+                $statusMsg = 'MP3 nuevo verificado en RadioBOSS; rotación incompleta (coexisten archivos anteriores).';
+            } else {
+                $metaUpdates['rotation_status'] = 'complete';
+                $metaUpdates['rotation_completed'] = true;
+                $metaUpdates['unrotated_legacy_files'] = [];
+                $metaUpdates['coexistence_notice'] = null;
+                $rotationError = null;
+                $statusMsg = 'RadioBOSS verificado. Archive.org pendiente.';
             }
-
-            $statusMsg = empty($unrotatedLegacyFiles)
-                ? 'RadioBOSS verificado. Archive.org pendiente.'
-                : 'RadioBOSS verificado (coexistiendo con episodio legado). Archive.org pendiente.';
 
             $finalLocked->forceFill([
                 'enviado_radioboss' => true,
                 'radioboss_status' => 'radioboss_verified',
                 'radioboss_verified_at' => now(),
                 'radioboss_finished_at' => now(),
-                'radioboss_last_error' => null,
+                'radioboss_last_error' => $rotationError,
                 'radioboss_metadata' => array_merge((array) ($finalLocked->radioboss_metadata ?? []), $metaUpdates),
                 'status_message' => RadioProgram::sanitizeStatusMessage($statusMsg),
             ])->saveQuietly();
@@ -1760,10 +1788,18 @@ class UploadRadiobossJob implements ShouldQueue, ShouldBeUnique
 
         $audit->record($radioProgram, 'RADIOBOSS_UPLOAD_COMPLETED', 'La subida a RadioBOSS finalizó correctamente y fue verificada.', $completedAuditContext);
 
-        $audit->record($radioProgram, 'RADIOBOSS_VERIFIED', 'RadioBOSS quedó verificado con destino sin colisión.', [
-            'program_id' => $radioProgram->id,
-            'attempt' => $attempt,
-        ]);
+        if (! empty($unrotatedLegacyFiles)) {
+            $audit->record($radioProgram, 'RADIOBOSS_ROTATION_INCOMPLETE', 'Sustitución incompleta: el nuevo MP3 quedó verificado pero persisten archivos anteriores en la carpeta activa.', [
+                'program_id' => $radioProgram->id,
+                'attempt' => $attempt,
+                'unrotated_legacy_files' => $unrotatedLegacyFiles,
+            ]);
+        } else {
+            $audit->record($radioProgram, 'RADIOBOSS_VERIFIED', 'RadioBOSS quedó verificado con destino sin colisión.', [
+                'program_id' => $radioProgram->id,
+                'attempt' => $attempt,
+            ]);
+        }
 
         PodcastRadiobossUploaded::dispatch($radioProgram->id);
 
