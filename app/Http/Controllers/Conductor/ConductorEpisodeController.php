@@ -173,10 +173,14 @@ class ConductorEpisodeController extends Controller
         $status = $broker->reset(
             $credentials,
             static function (User $user, string $password): void {
-                $user->forceFill([
+                $updates = [
                     'password' => \Illuminate\Support\Facades\Hash::make($password),
                     'remember_token' => Str::random(60),
-                ])->save();
+                ];
+                if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'password_setup_required')) {
+                    $updates['password_setup_required'] = false;
+                }
+                $user->forceFill($updates)->save();
             }
         );
 

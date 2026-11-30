@@ -14,7 +14,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Facades\Schema;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'email', 'password', 'is_admin', 'is_conductor'])]
+#[Fillable(['name', 'email', 'password', 'is_admin', 'is_conductor', 'password_setup_required', 'role', 'is_active', 'status'])]
 #[Hidden(['password', 'remember_token'])]
 class User extends Authenticatable
 {
@@ -33,6 +33,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'is_admin' => 'boolean',
             'is_conductor' => 'boolean',
+            'password_setup_required' => 'boolean',
         ];
     }
 

@@ -308,6 +308,255 @@
                     </div>
                 </div>
             </div>
+
+            @if ($masterProgram->exists)
+                @php
+                    $authorizedConductorsForInvite = $availableConductors
+                        ->filter(fn ($u) => in_array((int) $u->id, $authorizedConductorIds, true))
+                        ->values();
+                    $defaultPortalInviteEmail = (string) ($authorizedConductorsForInvite->first()?->email ?? '');
+                    $defaultPortalInviteName = (string) ($authorizedConductorsForInvite->first()?->name ?? '');
+                    $latestPortalInvite = \Illuminate\Support\Facades\Schema::hasTable('producer_portal_invitations')
+                        ? \App\Models\ProducerPortalInvitation::query()
+                            ->where('master_program_id', $masterProgram->id)
+                            ->latest('id')
+                            ->first()
+                        : null;
+                    $latestPortalInvitePayload = $latestPortalInvite ? [
+                        'email' => (string) $latestPortalInvite->email,
+                        'status' => (string) $latestPortalInvite->status,
+                        'account_mode' => (string) $latestPortalInvite->account_mode,
+                        'error_message' => $latestPortalInvite->error_message,
+                        'date_formatted' => ($latestPortalInvite->sent_at ?? $latestPortalInvite->created_at)
+                            ?->copy()
+                            ->timezone((string) config('app.timezone', 'Europe/Madrid'))
+                            ->format('d/m/Y H:i'),
+                    ] : null;
+                @endphp
+
+                <div
+                    id="invitar-portal-productores"
+                    class="border-t border-white/10 pt-5 space-y-4"
+                    x-data="{
+                        email: @js($defaultPortalInviteEmail),
+                        recipientName: @js($defaultPortalInviteName),
+                        loadingPreview: false,
+                        sending: false,
+                        preview: null,
+                        previewedEmail: '',
+                        statusMessage: '',
+                        statusType: 'info',
+                        lastInvitation: @js($latestPortalInvitePayload),
+                        async loadPreview() {
+                            const targetEmail = (this.email || '').trim().toLowerCase();
+                            if (!targetEmail) {
+                                this.statusType = 'error';
+                                this.statusMessage = 'Indica el correo autorizado antes de abrir la vista previa.';
+                                return;
+                            }
+                            this.loadingPreview = true;
+                            this.statusMessage = '';
+                            try {
+                                const res = await fetch('{{ route('admin.master-programs.portal-invitations.preview', $masterProgram) }}', {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Accept': 'application/json',
+                                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                    },
+                                    body: JSON.stringify({
+                                        email: targetEmail,
+                                        name: this.recipientName
+                                    })
+                                });
+                                const data = await res.json();
+                                if (!res.ok || !data.success) {
+                                    this.preview = null;
+                                    this.previewedEmail = '';
+                                    this.statusType = 'error';
+                                    this.statusMessage = data.message || 'No se pudo generar la vista previa.';
+                                    return;
+                                }
+                                this.preview = data;
+                                this.previewedEmail = targetEmail;
+                                if (data.last_invitation) {
+                                    this.lastInvitation = data.last_invitation;
+                                }
+                            } catch (err) {
+                                this.statusType = 'error';
+                                this.statusMessage = 'Error de red al cargar la vista previa del correo.';
+                            } finally {
+                                this.loadingPreview = false;
+                            }
+                        },
+                        async sendInvitation() {
+                            if (this.sending) return;
+                            const targetEmail = (this.email || '').trim().toLowerCase();
+                            if (!targetEmail || !this.preview || this.previewedEmail !== targetEmail) {
+                                this.statusType = 'error';
+                                this.statusMessage = 'Carga primero la vista previa para el destinatario exacto antes de enviar.';
+                                return;
+                            }
+                            this.sending = true;
+                            this.statusMessage = '';
+                            try {
+                                const res = await fetch('{{ route('admin.master-programs.portal-invitations.send', $masterProgram) }}', {
+                                    method: 'POST',
+                                    headers: {
+                                        'Content-Type': 'application/json',
+                                        'Accept': 'application/json',
+                                        'X-CSRF-TOKEN': '{{ csrf_token() }}'
+                                    },
+                                    body: JSON.stringify({
+                                        email: targetEmail,
+                                        name: this.recipientName
+                                    })
+                                });
+                                const data = await res.json();
+                                if (data.last_invitation) {
+                                    this.lastInvitation = data.last_invitation;
+                                }
+                                if (!res.ok || !data.success) {
+                                    this.statusType = 'error';
+                                    this.statusMessage = data.message || 'No se pudo enviar la invitación.';
+                                    return;
+                                }
+                                this.statusType = 'success';
+                                this.statusMessage = data.message || 'Invitación enviada correctamente.';
+                            } catch (err) {
+                                this.statusType = 'error';
+                                this.statusMessage = 'Error de red al enviar la invitación.';
+                            } finally {
+                                this.sending = false;
+                            }
+                        }
+                    }"
+                >
+                    <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                            <h3 class="text-sm font-semibold text-white">Invitar al portal de productores</h3>
+                            <p class="text-xs text-zinc-400">
+                                Envía el acceso e instrucciones para entregar episodios MP3 de <strong class="text-zinc-200">{{ $masterProgram->nombre }} (#{{ $masterProgram->id }})</strong>.
+                                Función independiente del enlace temporal «Completar ficha» del listado.
+                            </p>
+                        </div>
+                        <span class="inline-flex w-fit items-center rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-medium text-red-200">
+                            Revisión editorial obligatoria
+                        </span>
+                    </div>
+
+                    <template x-if="lastInvitation">
+                        <div
+                            class="rounded-lg border px-3.5 py-2.5 text-xs"
+                            :class="lastInvitation.status === 'sent' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-red-500/30 bg-red-500/10 text-red-200'"
+                        >
+                            <template x-if="lastInvitation.status === 'sent'">
+                                <span>
+                                    Última invitación enviada a <strong x-text="lastInvitation.email"></strong> el <strong x-text="lastInvitation.date_formatted"></strong>.
+                                </span>
+                            </template>
+                            <template x-if="lastInvitation.status !== 'sent'">
+                                <span>
+                                    Último intento fallido para <strong x-text="lastInvitation.email"></strong> (<span x-text="lastInvitation.date_formatted"></span>): <span x-text="lastInvitation.error_message || 'Error desconocido'"></span>
+                                </span>
+                            </template>
+                        </div>
+                    </template>
+
+                    <div class="grid gap-3 md:grid-cols-3 items-end">
+                        <div class="md:col-span-2">
+                            <label for="portal_invite_email" class="{{ $labelClass }}">Destinatario autorizado (correo)</label>
+                            <input
+                                id="portal_invite_email"
+                                type="email"
+                                x-model="email"
+                                @input="if ((email || '').trim().toLowerCase() !== previewedEmail) { preview = null; }"
+                                class="{{ $inputClass }}"
+                                placeholder="productora@ejemplo.com"
+                                autocomplete="off"
+                            >
+                        </div>
+                        <div>
+                            <button
+                                type="button"
+                                @click="loadPreview()"
+                                :disabled="loadingPreview || sending"
+                                class="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg border border-white/15 bg-white/10 px-4 text-xs font-semibold text-white transition hover:bg-white/15 disabled:opacity-50"
+                            >
+                                <span x-show="!loadingPreview">Vista previa del correo</span>
+                                <span x-show="loadingPreview">Cargando vista previa...</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    @if ($authorizedConductorsForInvite->isNotEmpty())
+                        <div class="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
+                            <span>Cuentas autorizadas en este programa:</span>
+                            @foreach ($authorizedConductorsForInvite as $authConductor)
+                                <button
+                                    type="button"
+                                    @click="email = @js($authConductor->email); recipientName = @js($authConductor->name); preview = null;"
+                                    class="rounded border border-white/10 bg-white/5 px-2 py-0.5 text-zinc-200 hover:border-white/25 hover:bg-white/10"
+                                >
+                                    {{ $authConductor->email }}
+                                </button>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    <template x-if="statusMessage">
+                        <div
+                            class="rounded-lg border px-3.5 py-2.5 text-xs"
+                            :class="statusType === 'success' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200' : 'border-red-500/30 bg-red-500/10 text-red-200'"
+                            role="status"
+                            x-text="statusMessage"
+                        ></div>
+                    </template>
+
+                    <template x-if="preview">
+                        <div class="rounded-xl border border-white/15 bg-[#141417] p-4 space-y-4">
+                            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-3">
+                                <div class="space-y-1 text-xs text-zinc-300">
+                                    <div><span class="text-zinc-500">Programa:</span> <strong class="text-white" x-text="`${preview.program.name} (#${preview.program.id})`"></strong></div>
+                                    <div><span class="text-zinc-500">Destinatario:</span> <strong class="text-white" x-text="preview.recipient.email"></strong></div>
+                                    <div><span class="text-zinc-500">Asunto:</span> <span class="text-zinc-100" x-text="preview.email_preview.subject"></span></div>
+                                </div>
+                                <div class="text-xs">
+                                    <span
+                                        class="inline-flex items-center rounded-md border px-2.5 py-1 font-medium"
+                                        :class="preview.recipient.needs_password_setup ? 'border-amber-500/30 bg-amber-500/10 text-amber-200' : 'border-sky-500/30 bg-sky-500/10 text-sky-200'"
+                                        x-text="preview.recipient.needs_password_setup ? 'Incluirá enlace seguro para crear contraseña (se genera al enviar)' : 'Cuenta existente: conservará su contraseña actual'"
+                                    ></span>
+                                </div>
+                            </div>
+
+                            <div class="overflow-hidden rounded-lg border border-white/10 bg-[#101012]">
+                                <iframe
+                                    title="Vista previa del correo de invitación al portal de productores"
+                                    :srcdoc="preview.email_preview.html"
+                                    class="w-full bg-[#101012]"
+                                    style="height: 540px; border: 0;"
+                                ></iframe>
+                            </div>
+
+                            <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pt-1">
+                                <p class="text-[11px] text-zinc-400">
+                                    El enlace de creación de contraseña no existe todavía; se generará únicamente al pulsar «Enviar invitación» (vigencia real: <span x-text="preview.email_preview.expire_minutes"></span> minutos).
+                                </p>
+                                <button
+                                    type="button"
+                                    @click="sendInvitation()"
+                                    :disabled="sending"
+                                    class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-[#c32720] px-5 text-xs font-semibold uppercase tracking-wider text-white transition hover:bg-[#d62d26] disabled:opacity-50"
+                                >
+                                    <span x-show="!sending">Enviar invitación</span>
+                                    <span x-show="sending">Enviando...</span>
+                                </button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            @endif
         </section>
 
         {{-- 4. Emisiones semanales --}}

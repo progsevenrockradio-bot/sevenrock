@@ -404,6 +404,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::post('/{invitation}/send', 'sendEmail')->name('send');
     });
 
+    Route::controller(\App\Http\Controllers\Admin\ProducerPortalInvitationController::class)->prefix('master-programs/{masterProgram}/portal-invitations')->name('master-programs.portal-invitations.')->group(function (): void {
+        Route::post('/preview', 'preview')->name('preview');
+        Route::post('/send', 'send')->name('send');
+    });
+
     Route::prefix('programs')->name('programs.')->controller(AdminProgramCodeController::class)->group(function (): void {
         Route::get('/', 'index')->name('index');
         Route::get('/export-pdf', 'exportPdf')->name('export-pdf');

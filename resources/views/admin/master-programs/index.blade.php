@@ -151,12 +151,15 @@
                                         <span class="text-zinc-500">({{ $masterProgram->timezone }})</span>
                                     </div>
 
-                                    <div class="flex items-center justify-end gap-2 border-t border-white/5 pt-2.5">
+                                    <div class="flex flex-wrap items-center justify-end gap-2 border-t border-white/5 pt-2.5">
                                         <a href="{{ route('admin.master-programs.edit', $masterProgram) }}" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200">
                                             Editar
                                         </a>
-                                        <button type="button" @click="$dispatch('open-invitation', { id: {{ $masterProgram->id }}, name: '{{ addslashes($masterProgram->name) }}', email: '{{ addslashes((string)($masterProgram->email_notificacion ?? '')) }}' })" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200">
-                                            Invitar
+                                        <a href="{{ route('admin.master-programs.edit', $masterProgram) }}#invitar-portal-productores" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-3 text-xs font-medium text-red-200 hover:bg-red-500/20" title="Invitar al portal de productores para entregar episodios MP3">
+                                            Invitar al portal
+                                        </a>
+                                        <button type="button" @click="$dispatch('open-invitation', { id: {{ $masterProgram->id }}, name: '{{ addslashes($masterProgram->name) }}', email: '{{ addslashes((string)($masterProgram->email_notificacion ?? '')) }}' })" class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 text-xs font-medium text-zinc-200" title="Enlace temporal para completar datos de la ficha del programa">
+                                            Completar ficha
                                         </button>
                                         <form action="{{ route('admin.master-programs.destroy', $masterProgram) }}" method="POST" data-confirm="¿Eliminar este programa de radio?" data-confirm-title="Eliminar programa" data-confirm-action="Eliminar" data-confirm-tone="danger">
                                             @csrf
@@ -291,14 +294,22 @@
                                                             <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
                                                             <span>Editar</span>
                                                         </a>
+                                                        <a
+                                                            href="{{ route('admin.master-programs.edit', $masterProgram) }}#invitar-portal-productores"
+                                                            class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 text-xs font-medium text-red-200 transition hover:border-red-500/50 hover:bg-red-500/20 hover:text-white"
+                                                            title="Invitar al portal de productores (acceso y entregas MP3)"
+                                                        >
+                                                            <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 text-red-300" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+                                                            <span>Invitar al portal</span>
+                                                        </a>
                                                         <button
                                                             type="button"
                                                             @click="$dispatch('open-invitation', { id: {{ $masterProgram->id }}, name: '{{ addslashes($masterProgram->name) }}', email: '{{ addslashes((string)($masterProgram->email_notificacion ?? '')) }}' })"
                                                             class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 text-xs font-medium text-zinc-200 transition hover:border-white/20 hover:bg-white/10 hover:text-white"
-                                                            title="Generar enlace de invitación temporal"
+                                                            title="Generar enlace temporal para completar datos de la ficha del programa"
                                                         >
                                                             <svg viewBox="0 0 24 24" class="h-3.5 w-3.5 text-zinc-400" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-                                                            <span>Invitar</span>
+                                                            <span>Completar ficha</span>
                                                         </button>
                                                         <form
                                                             action="{{ route('admin.master-programs.destroy', $masterProgram) }}"
