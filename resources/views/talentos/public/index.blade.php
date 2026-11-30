@@ -1,371 +1,522 @@
-<x-layouts.site :title="'Seven Rock Radio - Muro del Rock'" description="Descubre bandas y artistas independientes en el Muro del Rock de Seven Rock Radio. Bandas emergentes y música original.">
-    <x-sections.page-heading
-        title="Muro del Rock"
-        image="assets/lucille/headers/muro-del-rock-header.jpg"
-        overlay="linear-gradient(180deg, rgba(16,16,18,.58) 0%, rgba(16,16,18,.74) 100%)"
-        :compact="true"
-        :contained-image="false"
-    >
-        Directorio y catálogo oficial de bandas y artistas independientes de Seven Rock Radio. ¿Buscas dejar saludos o interactuar en directo con los oyentes? Visita el <a href="{{ route('comunidad.muro') }}" class="text-[var(--lucille-accent-readable,#ff5b52)] hover:underline font-semibold">Muro de la Comunidad</a>.
-    </x-sections.page-heading>
+<x-layouts.site :title="'Seven Rock Radio - Muro del Rock'" description="Descubre bandas y artistas independientes en el Muro del Rock de Seven Rock Radio. Bandas emergentes, audio aprobado y perfiles oficiales.">
+    @php
+        $isDemo = (bool) ($isDemoPreview ?? false);
+        $formAction = $isDemo ? route('admin.muro.preview') : route('talents.explore');
 
-    {{-- Fondo carbón unificado Lucille para el Muro del Rock --}}
-    <div class="relative min-h-screen overflow-hidden bg-[#121215] text-[#dcdcdc] font-sans">
-        {{-- Capa de grano/textura sutil Lucille (acotada al cuerpo, sin cubrir la cabecera) --}}
-        <div class="absolute inset-0 z-0 bg-cover bg-center bg-no-repeat pointer-events-none opacity-20 mix-blend-luminosity" style="background-image: -webkit-image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') 1x, url('{{ asset('assets/lucille/dark-background.jpg') }}') 1x); background-image: image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') type('image/webp'), url('{{ asset('assets/lucille/dark-background.jpg') }}') type('image/jpeg'));"></div>
-        <div class="absolute inset-0 z-0 bg-gradient-to-b from-[#121215]/80 via-[#121215]/90 to-[#121215] pointer-events-none"></div>
+        $defaultPlansList = [
+            'free'    => ['label' => 'Plan Free'],
+            'basic'   => ['label' => 'Plan Basic'],
+            'pro'     => ['label' => 'Plan Pro'],
+            'premium' => ['label' => 'Plan Premium'],
+        ];
+        $availablePlans = is_array($plans ?? null) && ! empty($plans) ? $plans : $defaultPlansList;
+        $selectedPlanKey = (string) ($selectedPlan ?? '');
+        $selectedCountryVal = (string) ($selectedCountry ?? '');
+        $hasAudioFilter = (bool) ($hasAudio ?? false);
+        $currentSort = ($sort ?? 'recent') === 'popular' ? 'popular' : 'recent';
+        $currentView = ($viewMode ?? 'grid') === 'list' ? 'list' : 'grid';
+        $hasActiveFilters = filled($search ?? '') || filled($selectedPlanKey) || filled($selectedCountryVal) || $hasAudioFilter;
 
-        <section class="relative z-10 mx-auto max-w-[1180px] px-4 sm:px-6 pt-8 pb-20">
+        $planThemes = [
+            'premium' => [
+                'border'    => 'border-[#d4af37]/35 hover:border-[#d4af37]/70',
+                'badge'     => 'border-[#d4af37]/40 bg-[#d4af37]/15 text-[#f3d36b]',
+                'hoverText' => 'group-hover:text-[#f3d36b]',
+                'label'     => 'Plan Premium',
+            ],
+            'pro' => [
+                'border'    => 'border-[#60a5fa]/35 hover:border-[#60a5fa]/70',
+                'badge'     => 'border-[#60a5fa]/40 bg-[#60a5fa]/15 text-[#93c5fd]',
+                'hoverText' => 'group-hover:text-[#93c5fd]',
+                'label'     => 'Plan Pro',
+            ],
+            'basic' => [
+                'border'    => 'border-[#34d399]/35 hover:border-[#34d399]/70',
+                'badge'     => 'border-[#34d399]/40 bg-[#34d399]/15 text-[#6ee7b7]',
+                'hoverText' => 'group-hover:text-[#6ee7b7]',
+                'label'     => 'Plan Basic',
+            ],
+            'free' => [
+                'border'    => 'border-[#c32720]/30 hover:border-[#c32720]/70',
+                'badge'     => 'border-white/20 bg-white/10 text-[#dcdcdc]',
+                'hoverText' => 'group-hover:text-[#ff5b52]',
+                'label'     => 'Plan Free',
+            ],
+        ];
+    @endphp
 
-            @php
-                $defaultPlansList = [
-                    'free'    => ['label' => 'Plan Free'],
-                    'basic'   => ['label' => 'Plan Basic'],
-                    'pro'     => ['label' => 'Plan Pro'],
-                    'premium' => ['label' => 'Plan Premium'],
-                ];
-                $availablePlans = is_array($plans ?? null) && !empty($plans) ? $plans : $defaultPlansList;
-                $selectedKey = (string) ($selectedPlan ?? '');
-                $activePlanLabel = 'Todos los planes';
-                if ($selectedKey !== '' && array_key_exists($selectedKey, $availablePlans)) {
-                    $activePlanLabel = (string) ($availablePlans[$selectedKey]['label'] ?? ('Plan ' . ucfirst($selectedKey)));
-                }
-                if ($activePlanLabel !== 'Todos los planes' && !str_starts_with(strtolower($activePlanLabel), 'plan')) {
-                    $activePlanLabel = 'Plan ' . $activePlanLabel;
-                }
-                $hasActiveFilters = filled($search) || filled($selectedPlan);
-            @endphp
+    {{-- Banner de vista previa restringida (solo cuando se visualizan bandas de demostración) --}}
+    @if ($isDemo)
+        <div class="border-b border-amber-400/30 bg-amber-950/90 px-4 py-2.5 text-center text-xs text-amber-100">
+            <strong class="uppercase tracking-wider text-amber-300">Vista previa restringida (Demostración):</strong>
+            Estas 8 bandas son ficticias para revisar el diseño y no forman parte del catálogo público de Seven Rock Radio.
+        </div>
+    @endif
 
-            <!-- Filter Form -->
-            <form method="GET" action="{{ route('talents.explore') }}" class="relative z-20 grid gap-3 border border-white/10 bg-[#141417] rounded-sm p-4 md:p-5 shadow-sm md:grid-cols-[1.5fr_1fr_auto_auto] items-center" x-data="{ dropdownOpen: false, selectedPlan: '{{ $selectedPlan }}', selectedLabel: '{{ addslashes($activePlanLabel) }}' }">
+    {{-- ═══════════ CABECERA ROCKERA + BUSCADOR DESTACADO ═══════════ --}}
+    <section class="relative overflow-hidden border-b border-white/10 bg-[#0d0d10]">
+        <div class="absolute inset-0 bg-cover bg-center opacity-35" style="background-image: url('{{ asset('assets/lucille/headers/muro-del-rock-header.jpg') }}');"></div>
+        <div class="absolute inset-0 bg-[radial-gradient(circle_at_25%_40%,rgba(195,39,32,0.28),transparent_55%),linear-gradient(180deg,rgba(10,10,12,0.65)_0%,rgba(12,12,15,0.96)_100%)]"></div>
+
+        <div class="relative z-10 mx-auto max-w-[1220px] px-4 sm:px-6 pt-28 pb-10 md:pt-32 md:pb-12">
+            <div class="grid gap-8 lg:grid-cols-[0.95fr_1.25fr] lg:items-center">
                 <div>
-                    <label for="muro-search-input" class="sr-only">Buscar banda o artista en el Muro del Rock</label>
-                    <input id="muro-search-input" type="search" name="search" value="{{ $search }}" placeholder="Buscar banda o artista..." aria-label="Buscar banda o artista en el Muro del Rock" class="w-full rounded-sm border border-white/10 bg-[#101012] text-[#dcdcdc] placeholder-[#707070] px-3.5 py-2.5 text-sm focus:border-[var(--lucille-accent)] focus:ring-1 focus:ring-[var(--lucille-accent)] focus:outline-none">
-                </div>
-                
-                <div class="relative w-full">
-                    <input type="hidden" name="plan" :value="selectedPlan">
-                    
-                    <button type="button" @click="dropdownOpen = !dropdownOpen" @click.away="dropdownOpen = false" 
-                        id="muro-plan-filter-button"
-                        aria-label="Filtrar por tipo de plan: {{ $activePlanLabel }}"
-                        aria-haspopup="listbox"
-                        :aria-expanded="dropdownOpen.toString()"
-                        class="w-full flex items-center justify-between text-left rounded-sm border border-white/10 bg-[#101012] text-[#dcdcdc] px-3.5 py-2.5 text-sm cursor-pointer focus:border-[var(--lucille-accent)] focus:ring-1 focus:ring-[var(--lucille-accent)] focus:outline-none">
-                        <span x-text="selectedLabel"></span>
-                        <svg class="w-4 h-4 ml-2 text-[#8b8b8b] transition-transform duration-200" :class="dropdownOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
-                        </svg>
-                    </button>
-                    
-                    <ul x-show="dropdownOpen" x-cloak x-transition.opacity 
-                        class="absolute left-0 z-30 mt-1 w-full border border-white/10 bg-[#141417] rounded-sm py-1 shadow-2xl" 
-                        style="max-height: 250px; overflow-y: auto;">
-                        <li>
-                            <button type="button" @click="selectedPlan = ''; selectedLabel = 'Todos los planes'; dropdownOpen = false" 
-                                class="w-full text-left px-4 py-2.5 text-sm transition-colors duration-150"
-                                :class="selectedPlan === '' ? 'bg-[var(--lucille-accent)] text-white' : 'text-[#dcdcdc] hover:bg-white/5'">
-                                Todos los planes
-                            </button>
-                        </li>
-                        @foreach ($availablePlans as $key => $planItem)
-                            @php
-                                $itemLabel = $planItem['label'] ?? ('Plan ' . ucfirst($key));
-                                if (!str_starts_with(strtolower($itemLabel), 'plan')) {
-                                    $itemLabel = 'Plan ' . $itemLabel;
-                                }
-                            @endphp
-                            <li>
-                                <button type="button" @click="selectedPlan = '{{ $key }}'; selectedLabel = '{{ addslashes($itemLabel) }}'; dropdownOpen = false" 
-                                    class="w-full text-left px-4 py-2.5 text-sm transition-colors duration-150"
-                                    :class="selectedPlan === '{{ $key }}' ? 'bg-[var(--lucille-accent)] text-white' : 'text-[#dcdcdc] hover:bg-white/5'">
-                                    {{ $itemLabel }}
-                                </button>
-                            </li>
-                        @endforeach
-                    </ul>
+                    <span class="inline-block font-display text-xs uppercase tracking-[0.26em] text-[#ff5b52]">El Muro del</span>
+                    <h1 class="mt-1 font-display text-4xl sm:text-5xl md:text-6xl font-bold uppercase tracking-[0.04em] text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.8)]">
+                        <span class="text-[#c32720]">ROCK</span>
+                    </h1>
+                    <p class="mt-3 max-w-md text-xs sm:text-sm uppercase tracking-[0.12em] text-gray-300 leading-relaxed">
+                        Descubre bandas independientes, escucha adelantos aprobados y conecta con la escena de Seven Rock Radio.
+                    </p>
+                    <p class="mt-2 text-xs text-gray-400">
+                        ¿Buscas dejar saludos en directo? Visita el <a href="{{ route('comunidad.muro') }}" class="text-[#ff5b52] hover:underline font-semibold">Muro de la Comunidad</a>.
+                    </p>
                 </div>
 
-                <button type="submit" class="lucille-button-solid rounded-sm px-6 py-2.5 text-xs uppercase tracking-wider font-display font-semibold">Filtrar</button>
-
-                @if ($hasActiveFilters)
-                    <a href="{{ route('talents.explore') }}" class="inline-flex items-center justify-center px-4 py-2.5 text-xs text-[#8b8b8b] hover:text-white border border-white/10 rounded-sm hover:bg-white/5 transition-colors text-center uppercase tracking-wider font-mono">Restablecer</a>
-                @endif
-            </form>
-
-            @php
-                $planThemes = [
-                    'premium' => [
-                        'badge'     => 'border-[#d4af37]/35 bg-[#d4af37]/10 text-[#d4af37]',
-                        'hover'     => 'hover:border-[#d4af37]/40',
-                        'hoverText' => 'group-hover:text-[#d4af37]',
-                        'text'      => 'text-[#d4af37]',
-                        'label'     => 'Plan Premium',
-                    ],
-                    'pro' => [
-                        'badge'     => 'border-[#60a5fa]/35 bg-[#60a5fa]/10 text-[#93c5fd]',
-                        'hover'     => 'hover:border-[#60a5fa]/40',
-                        'hoverText' => 'group-hover:text-[#93c5fd]',
-                        'text'      => 'text-[#93c5fd]',
-                        'label'     => 'Plan Pro',
-                    ],
-                    'basic' => [
-                        'badge'     => 'border-[#34d399]/35 bg-[#34d399]/10 text-[#6ee7b7]',
-                        'hover'     => 'hover:border-[#34d399]/40',
-                        'hoverText' => 'group-hover:text-[#6ee7b7]',
-                        'text'      => 'text-[#6ee7b7]',
-                        'label'     => 'Plan Basic',
-                    ],
-                    'free' => [
-                        'badge'     => 'border-white/15 bg-white/5 text-[#dcdcdc]',
-                        'hover'     => 'hover:border-white/20',
-                        'hoverText' => 'group-hover:text-white',
-                        'text'      => 'text-[#dcdcdc]',
-                        'label'     => 'Plan Free',
-                    ],
-                ];
-            @endphp
-
-            <!-- Talents Cards Bento Grid -->
-            <div class="mt-8 grid gap-6 grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-                @forelse ($talents as $talent)
-                    @php
-                        $patternIndex = $loop->index % 7;
-                        $isWide = in_array($patternIndex, [0, 3]);
-                        
-                        $tracks = $talent->media
-                            ? $talent->media->where('type', 'mp3')->filter(fn ($m) => ! empty($m->url))->take(4)->values()
-                            : collect();
-                        $totalTracks = $talent->media ? $talent->media->where('type', 'mp3')->count() : 0;
-                        $latestTrack = $tracks->first();
-                        
-                        $planKey = strtolower((string) ($talent->plan ?? 'free'));
-                        $theme = $planThemes[$planKey] ?? $planThemes['free'];
-                    @endphp
-
-                    @if ($isWide)
-                        {{-- Tarjeta Ancha (2 Columnas en tablet/desktop) --}}
-                        <div class="sevenrock-card-motion col-span-1 md:col-span-2 group relative border border-white/10 {{ $theme['hover'] }} bg-[#141417] rounded-sm p-5 md:p-6 transition-all duration-200 flex flex-col md:flex-row gap-5 justify-between overflow-hidden shadow-sm">
-                            {{-- Portada Grande y Badges --}}
-                            <div class="flex flex-row md:flex-col items-center md:items-start gap-4 shrink-0">
-                                <div class="sevenrock-card-motion-frame h-28 w-28 md:h-32 md:w-32 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#101012] relative">
-                                    @if ($talent->logoUrl())
-                                        <img src="{{ $talent->logoUrl() }}" alt="{{ $talent->band_name }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy" width="128" height="128">
-                                    @else
-                                        <div class="flex h-full w-full items-center justify-center bg-[#101012] text-[#555] group-hover:text-[var(--lucille-accent)] transition-colors duration-300">
-                                            <svg class="h-10 w-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
-                                                <circle cx="12" cy="12" r="9" />
-                                                <circle cx="12" cy="12" r="3" />
-                                                <path d="M12 11c.5 0 1 .5 1 1" />
-                                            </svg>
-                                        </div>
-                                    @endif
-                                </div>
-                                
-                                <div class="flex flex-wrap gap-1.5 md:w-32 justify-start">
-                                    @if ($talent->is_featured)
-                                        <span class="border border-[#d4af37]/40 bg-[#d4af37]/15 px-2 py-0.5 inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-[.10em] text-[#d4af37] rounded-sm">
-                                            <svg class="h-2.5 w-2.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5l2.95 6.36 6.95.86-5.1 4.78 1.32 6.87L12 18.1l-6.12 3.27 1.32-6.87-5.1-4.78 6.95-.86L12 2.5Z"/></svg> Destacado
-                                        </span>
-                                    @endif
-                                    <span class="border {{ $theme['badge'] }} px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.10em] rounded-sm">
-                                        {{ $theme['label'] }}
-                                    </span>
-                                </div>
-                            </div>
-
-                            {{-- Información y Audio --}}
-                            <div class="min-w-0 flex-1 flex flex-col justify-between">
-                                <div>
-                                    <div class="flex items-center justify-between gap-3">
-                                        <h3 class="font-display text-2xl uppercase tracking-[.10em] text-white truncate {{ $theme['hoverText'] }} transition-colors">
-                                            <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}" class="hover:underline">
-                                                {{ $talent->band_name }}
-                                            </a>
-                                        </h3>
-                                        <span class="hidden sm:inline-flex items-center gap-1 text-[10px] uppercase font-mono tracking-[.10em] text-[#dcdcdc] bg-white/[0.04] border border-white/10 px-2 py-0.5 rounded-sm">
-                                            <svg class="h-2.5 w-2.5 text-[var(--lucille-accent)]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/></svg> Banda Verificada
-                                        </span>
-                                    </div>
-
-                                    <p class="mt-2 text-sm text-[#b5b5b5] leading-relaxed line-clamp-3 font-sans">
-                                        {{ $talent->bio ?: 'Este artista forma parte de nuestra comunidad oficial de talentos.' }}
-                                    </p>
-
-                                    {{-- Track Audio Preview --}}
-                                    @if ($tracks->count() > 1)
-                                        <div class="mt-3 p-3 rounded-sm bg-[#101012] border border-white/10" data-playlist>
-                                            <div class="flex items-center justify-between gap-2">
-                                                <span class="text-[10px] uppercase tracking-[.10em] text-[#8b8b8b] font-mono">
-                                                    Pistas · {{ $tracks->count() }}
-                                                </span>
-                                                @if ($totalTracks > $tracks->count())
-                                                    <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}"
-                                                       class="text-[10px] uppercase tracking-[.10em] text-[#8b8b8b] hover:text-white font-mono">
-                                                        +{{ $totalTracks - $tracks->count() }} más
-                                                    </a>
-                                                @endif
-                                            </div>
-
-                                            <ul class="mt-2 space-y-0.5">
-                                                @foreach ($tracks as $i => $track)
-                                                    <li>
-                                                        <button type="button" data-track data-src="{{ $track->url }}"
-                                                                class="w-full flex items-center gap-2 text-left px-2 py-1 rounded-sm transition-colors hover:bg-white/5 {{ $i === 0 ? 'bg-white/5 text-white' : '' }}">
-                                                            <span class="h-5 w-5 shrink-0 rounded-sm border border-white/15 text-white/70 flex items-center justify-center text-[10px] font-mono">
-                                                                {{ $i + 1 }}
-                                                            </span>
-                                                            <span class="min-w-0 flex-1 truncate text-xs font-mono {{ $i === 0 ? '' : 'text-[#b5b5b5]' }}">
-                                                                {{ $track->title ?: $track->filename }}
-                                                            </span>
-                                                        </button>
-                                                    </li>
-                                                @endforeach
-                                            </ul>
-
-                                            <audio src="{{ $latestTrack->url }}" preload="none" controls controlsList="nodownload" class="mt-2 h-8 w-full text-xs"></audio>
-                                        </div>
-                                    @elseif ($latestTrack && $latestTrack->url)
-                                        <div class="mt-3 p-3 rounded-sm bg-[#101012] border border-white/10 flex flex-col sm:flex-row sm:items-center gap-3">
-                                            <div class="flex items-center gap-2 min-w-0 w-full sm:flex-1">
-                                                <div class="h-6 w-6 rounded-sm bg-[var(--lucille-accent)]/20 text-[var(--lucille-accent)] flex items-center justify-center shrink-0">
-                                                    <svg class="w-3 h-3 fill-current" viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
-                                                </div>
-                                                <div class="min-w-0">
-                                                    <div class="text-[10px] uppercase tracking-[.10em] text-[#8b8b8b] font-mono">Pista Destacada</div>
-                                                    <div class="text-xs font-semibold text-white truncate font-mono">{{ $latestTrack->title ?: $latestTrack->filename }}</div>
-                                                </div>
-                                            </div>
-                                            <audio preload="none" controls controlsList="nodownload" class="h-8 w-full sm:w-auto sm:max-w-[200px] shrink-0 text-xs">
-                                                <source src="{{ $latestTrack->url }}" type="{{ $latestTrack->mime_type ?: 'audio/mpeg' }}">
-                                                Tu navegador no soporta el reproductor de audio.
-                                            </audio>
-                                        </div>
-                                    @endif
-                                </div>
-
-                                {{-- Barra Inferior --}}
-                                <div class="mt-4 pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3 text-[11px] uppercase tracking-[.10em] text-[#8b8b8b] font-mono">
-                                    <div class="flex items-center gap-4">
-                                        <span class="inline-flex items-center gap-1.5"><svg class="h-3.5 w-3.5 text-[#8b8b8b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12.75V12A2.25 2.25 0 0 1 4.5 9.75h15A2.25 2.25 0 0 1 21.75 12v.75m-8.69-6.44-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"/></svg> {{ $talent->media_count }} archivos</span>
-                                        <span class="inline-flex items-center gap-1.5"><svg class="h-3.5 w-3.5 text-[#8b8b8b]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M15.362 5.214A8.252 8.252 0 0 1 12 21 8.25 8.25 0 0 1 6.038 7.047 8.287 8.287 0 0 0 9 9.601a8.983 8.983 0 0 1 3.361-6.867 8.21 8.21 0 0 0 3 2.48Z"/></svg> {{ $talent->interacts }} interacciones</span>
-                                    </div>
-                                    <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}" class="lucille-button-solid inline-flex items-center gap-1.5 text-[11px] py-1.5 px-3.5 tracking-[.10em] uppercase rounded-sm shrink-0">
-                                        Ver Perfil <svg class="h-3.5 w-3.5 transition-transform duration-300 group-hover:translate-x-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M13.5 4.5 21 12m0 0-7.5 7.5M21 12H3"/></svg>
-                                    </a>
-                                </div>
-                            </div>
+                <div>
+                    <form method="GET" action="{{ $formAction }}" class="flex flex-col sm:flex-row gap-2.5 rounded-lg border border-white/15 bg-black/75 p-2 shadow-[0_20px_50px_rgba(0,0,0,0.75)] backdrop-blur-md">
+                        <input type="hidden" name="plan" value="{{ $selectedPlanKey }}">
+                        <input type="hidden" name="country" value="{{ $selectedCountryVal }}">
+                        @if ($hasAudioFilter)<input type="hidden" name="has_audio" value="1">@endif
+                        <input type="hidden" name="sort" value="{{ $currentSort }}">
+                        <input type="hidden" name="view" value="{{ $currentView }}">
+                        <label for="muro-search-input" class="sr-only">Buscar bandas, país o descripción</label>
+                        <div class="relative flex-1 flex items-center">
+                            <svg class="pointer-events-none absolute left-3 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                            </svg>
+                            <input
+                                id="muro-search-input"
+                                type="search"
+                                name="search"
+                                value="{{ $search ?? '' }}"
+                                placeholder="Buscar bandas, país o presentación..."
+                                class="h-11 w-full rounded bg-transparent pl-10 pr-3 text-sm text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#c32720]"
+                            >
                         </div>
-                    @else
-                        {{-- Tarjeta Estándar (1 Columna) --}}
-                        <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}" class="sevenrock-card-motion col-span-1 group relative border border-white/10 {{ $theme['hover'] }} bg-[#141417] rounded-sm p-5 transition-all duration-200 flex flex-col justify-between min-h-[240px] shadow-sm">
-                            <div class="flex items-start gap-4">
-                                <div class="sevenrock-card-motion-frame h-20 w-20 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#101012] relative">
-                                    @if ($talent->logoUrl())
-                                        <img src="{{ $talent->logoUrl() }}" alt="{{ $talent->band_name }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy" width="80" height="80">
-                                    @else
-                                        <div class="flex h-full w-full items-center justify-center bg-[#101012] text-[#555] group-hover:text-[var(--lucille-accent)] transition-colors duration-300">
-                                            <svg class="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
-                                                <circle cx="12" cy="12" r="9" />
-                                                <circle cx="12" cy="12" r="3" />
-                                                <path d="M12 11c.5 0 1 .5 1 1" />
-                                            </svg>
-                                        </div>
-                                    @endif
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <div class="flex flex-wrap items-center gap-1.5">
-                                        <h3 class="font-display text-xl uppercase tracking-[.10em] text-white truncate {{ $theme['hoverText'] }} transition-colors">{{ $talent->band_name }}</h3>
-                                        @if ($talent->is_featured)
-                                            <span class="border border-[#d4af37]/40 bg-[#d4af37]/15 px-1.5 py-0.5 inline-flex text-[10px] font-bold uppercase tracking-[.10em] text-[#d4af37] rounded-sm">★</span>
-                                        @endif
-                                    </div>
-                                    <div class="mt-2">
-                                        <span class="border {{ $theme['badge'] }} px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.10em] rounded-sm inline-block">
-                                            {{ $theme['label'] }}
-                                        </span>
-                                    </div>
-                                    <p class="mt-2.5 line-clamp-3 text-xs text-[#b5b5b5] leading-relaxed font-sans">{{ $talent->bio ?: 'Este artista aún no ha escrito su biografía.' }}</p>
-                                </div>
-                            </div>
-                            <div class="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-[11px] uppercase tracking-[.10em] text-[#8b8b8b] font-mono">
-                                <span>{{ $talent->media_count }} archivos</span>
-                                <span>{{ $talent->interacts }} interacciones</span>
-                            </div>
+                        <button type="submit" class="h-11 shrink-0 rounded bg-[#c32720] hover:bg-[#a9201a] px-6 font-display text-xs font-bold uppercase tracking-[0.16em] text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                            Buscar
+                        </button>
+                    </form>
+
+                    @if ($countries->isNotEmpty())
+                        <div class="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
+                            <span class="uppercase tracking-wider">Países disponibles:</span>
+                            @foreach ($countries->take(6) as $countryOption)
+                                <a
+                                    href="{{ $formAction . '?' . http_build_query(array_filter(['country' => $countryOption, 'sort' => $currentSort, 'view' => $currentView])) }}"
+                                    class="rounded-full border border-white/15 bg-white/5 px-3 py-1 text-gray-200 hover:border-[#c32720] hover:text-white transition-colors"
+                                >
+                                    {{ $countryOption }}
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <div class="relative bg-[#101012] text-[#dcdcdc] font-sans">
+        {{-- ═══════════ BARRA DE FILTROS FIABLES ═══════════ --}}
+        <section class="border-b border-white/10 bg-[#141418]">
+            <div class="mx-auto max-w-[1220px] px-4 sm:px-6 py-3.5">
+                <form method="GET" action="{{ $formAction }}" class="flex flex-wrap items-center gap-3">
+                    <input type="hidden" name="search" value="{{ $search ?? '' }}">
+                    <input type="hidden" name="sort" value="{{ $currentSort }}">
+                    <input type="hidden" name="view" value="{{ $currentView }}">
+
+                    <span class="inline-flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-[0.18em] text-[#ff5b52] mr-1">
+                        <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+                        </svg>
+                        Filtrar
+                    </span>
+
+                    <div>
+                        <label for="muro-country-filter" class="sr-only">País</label>
+                        <select id="muro-country-filter" name="country" class="h-9 rounded border border-white/15 bg-[#101012] px-3 text-xs text-gray-200 focus:border-[#c32720] focus:outline-none">
+                            <option value="">Todos los países</option>
+                            @foreach ($countries as $countryOption)
+                                <option value="{{ $countryOption }}" @selected($selectedCountryVal === $countryOption)>{{ $countryOption }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <div>
+                        <label for="muro-plan-filter" class="sr-only">Plan</label>
+                        <select id="muro-plan-filter" name="plan" class="h-9 rounded border border-white/15 bg-[#101012] px-3 text-xs text-gray-200 focus:border-[#c32720] focus:outline-none">
+                            <option value="">Todos los planes</option>
+                            @foreach ($availablePlans as $key => $planItem)
+                                @php
+                                    $itemLabel = $planItem['label'] ?? ('Plan ' . ucfirst($key));
+                                    if (! str_starts_with(strtolower($itemLabel), 'plan')) {
+                                        $itemLabel = 'Plan ' . $itemLabel;
+                                    }
+                                @endphp
+                                <option value="{{ $key }}" @selected($selectedPlanKey === (string) $key)>{{ $itemLabel }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+
+                    <label class="inline-flex h-9 items-center gap-2 rounded border border-white/15 bg-[#101012] px-3 text-xs text-gray-200 cursor-pointer">
+                        <input type="checkbox" name="has_audio" value="1" @checked($hasAudioFilter) class="h-3.5 w-3.5 rounded border-white/20 bg-black accent-[#c32720]">
+                        <span>Con audio aprobado</span>
+                    </label>
+
+                    <button type="submit" class="h-9 rounded bg-white/10 hover:bg-[#c32720] px-4 font-display text-[11px] font-semibold uppercase tracking-[0.14em] text-white transition-colors">
+                        Aplicar
+                    </button>
+
+                    @if ($hasActiveFilters)
+                        <a href="{{ $formAction }}" class="h-9 inline-flex items-center rounded border border-white/15 px-3 text-xs text-gray-300 hover:bg-white/5 hover:text-white transition-colors">
+                            Restablecer
                         </a>
                     @endif
-                @empty
-                    <div class="col-span-full border border-white/10 bg-[#141417] rounded-sm p-8 md:p-12 text-center shadow-sm">
-                        @if ($hasActiveFilters)
-                            <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-sm bg-white/5 text-[#8b8b8b]">
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
-                            </div>
-                            <h3 class="font-display text-xl uppercase tracking-[.10em] text-white">Búsqueda sin resultados</h3>
-                            <p class="mt-2 text-sm text-[#8b8b8b] max-w-md mx-auto leading-relaxed">No se encontraron bandas o artistas con los criterios o filtros seleccionados.</p>
-                            <script>
-                                document.addEventListener('DOMContentLoaded', function() {
-                                    if (window.SevenRockAnalytics) {
-                                        window.SevenRockAnalytics.track('search_no_results', {
-                                            section: 'muro_del_rock',
-                                            query_length: {{ mb_strlen($search) }}
-                                        });
-                                    }
-                                });
-                            </script>
-                            <div class="mt-6 flex flex-wrap justify-center gap-3">
-                                <a href="{{ route('talents.explore') }}" class="lucille-button-solid text-xs py-2 px-5 rounded-sm">Limpiar filtros</a>
-                                <a href="{{ route('talents.register') }}" class="border border-white/15 bg-white/5 hover:bg-white/10 text-white text-xs py-2 px-5 rounded-sm font-display uppercase tracking-wider transition-colors">Registrar banda</a>
-                            </div>
-                        @else
-                            <div class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-sm bg-white/5 text-[#8b8b8b]">
-                                <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 100-6 3 3 0 000 6z"/></svg>
-                            </div>
-                            <h3 class="font-display text-xl uppercase tracking-[.10em] text-white">Catálogo del Muro del Rock</h3>
-                            <p class="mt-2 text-sm text-[#8b8b8b] max-w-md mx-auto leading-relaxed">El catálogo de bandas no cuenta con perfiles públicos en este momento. ¡Sé el primero en dar a conocer tu música a nuestra comunidad!</p>
-                            <div class="mt-6 flex justify-center">
-                                <a href="{{ route('talents.register') }}" class="lucille-button-solid text-xs py-2 px-5 rounded-sm">Registrar banda</a>
-                            </div>
-                        @endif
-                    </div>
-                @endforelse
+                </form>
+            </div>
+        </section>
 
-                @if(count($talents) > 0 && count($talents) < 6)
-                    <div class="col-span-1 border border-dashed border-white/15 bg-[#141417] rounded-sm p-5 transition-all duration-200 hover:border-white/25 shadow-sm flex flex-col justify-between min-h-[240px] text-center items-center group">
-                        <div class="flex-1 flex flex-col items-center justify-center">
-                            <div class="h-10 w-10 rounded-sm border border-white/10 flex items-center justify-center bg-white/[0.02] mb-3 group-hover:border-[var(--lucille-accent)]/40 transition-colors">
-                                <svg class="h-5 w-5 text-[#8b8b8b] group-hover:text-[var(--lucille-accent)] transition-colors" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v6m3-3H9m12 0a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
-                                </svg>
-                            </div>
-                            <h3 class="font-display text-lg uppercase tracking-[.10em] text-white">¿Tienes una Banda?</h3>
-                            <p class="mt-2 text-xs text-[#8b8b8b] max-w-[240px] leading-relaxed">Únete al Muro del Rock. Registra tu perfil, comparte tu música y conecta con la audiencia.</p>
-                        </div>
-                        <a href="{{ route('talents.register') }}" class="lucille-button-solid mt-4 w-full py-2 text-xs rounded-sm">Registrar Banda</a>
+        {{-- ═══════════ FRANJA SUPERIOR: DESTACADAS ═══════════ --}}
+        @if ($featuredTalents->isNotEmpty())
+            <section class="mx-auto max-w-[1220px] px-4 sm:px-6 pt-8 pb-4" x-data="{ scrollFeatured(dir) { $refs.featuredTrack.scrollBy({ left: dir * 340, behavior: 'smooth' }); } }">
+                <div class="flex items-center justify-between gap-4 mb-4">
+                    <div class="flex flex-wrap items-baseline gap-2.5">
+                        <h2 class="font-display text-lg uppercase tracking-[0.12em] text-white flex items-center gap-2">
+                            <span class="text-[#d4af37]" aria-hidden="true">★</span> Destacadas
+                        </h2>
+                        <span class="text-xs text-gray-400">Bandas destacadas en el Muro del Rock</span>
                     </div>
-                @endif
+                    <div class="hidden sm:flex items-center gap-1.5">
+                        <button type="button" @click="scrollFeatured(-1)" aria-label="Desplazar destacadas a la izquierda" class="h-8 w-8 rounded-full border border-white/15 bg-white/5 text-white hover:bg-[#c32720] hover:border-[#c32720] transition-colors">&lsaquo;</button>
+                        <button type="button" @click="scrollFeatured(1)" aria-label="Desplazar destacadas a la derecha" class="h-8 w-8 rounded-full border border-white/15 bg-white/5 text-white hover:bg-[#c32720] hover:border-[#c32720] transition-colors">&rsaquo;</button>
+                    </div>
+                </div>
+
+                <div x-ref="featuredTrack" class="flex gap-4 overflow-x-auto snap-x snap-mandatory pb-2">
+                    @foreach ($featuredTalents as $feat)
+                        @php
+                            $featTrack = $feat->media ? $feat->media->where('type', 'mp3')->first() : null;
+                        @endphp
+                        <article class="sevenrock-card-motion group relative flex w-[84vw] max-w-[380px] shrink-0 snap-start items-center gap-4 rounded-lg border border-white/15 bg-[#151519] p-3.5 shadow-lg hover:border-[#c32720]/60 transition-colors">
+                            <div class="sevenrock-card-motion-frame relative h-24 w-24 shrink-0 overflow-hidden rounded border border-white/10 bg-[#0d0d10]">
+                                @if ($feat->logoUrl())
+                                    <img src="{{ $feat->logoUrl() }}" alt="{{ $feat->band_name }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy">
+                                @else
+                                    <div class="flex h-full w-full items-center justify-center text-gray-500 font-display text-lg">7RR</div>
+                                @endif
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="rounded bg-[#c32720] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white">
+                                        {{ $isDemo ? 'Demostración' : 'Destacada' }}
+                                    </span>
+                                    <span class="text-[10px] text-gray-400" title="Visitas al perfil y reacciones">
+                                        {{ $feat->interacts }} interacciones
+                                    </span>
+                                </div>
+                                <h3 class="mt-1 font-display text-base uppercase tracking-wider text-white truncate">{{ $feat->band_name }}</h3>
+                                <p class="text-[11px] text-gray-400 truncate">{{ $feat->country ?: 'Escena independiente' }}</p>
+                                <div class="mt-2 flex items-center justify-between gap-2">
+                                    @if ($featTrack && ! empty($featTrack->url))
+                                        <button type="button" data-quick-audio="{{ $featTrack->url }}" class="inline-flex h-7 items-center gap-1 rounded border border-white/15 bg-white/5 px-2 text-[10px] font-semibold uppercase tracking-wider text-gray-200 hover:bg-[#c32720] hover:border-[#c32720] hover:text-white transition-colors">
+                                            <span aria-hidden="true">▶</span> Escuchar
+                                        </button>
+                                    @else
+                                        <span class="text-[10px] text-gray-500">{{ $featTrack ? 'Audio demo' : 'Sin audio' }}</span>
+                                    @endif
+
+                                    @if ($isDemo)
+                                        <span class="rounded border border-white/15 px-2.5 py-1 font-display text-[10px] uppercase tracking-wider text-gray-300">Vista previa</span>
+                                    @else
+                                        <a href="{{ route('talents.show', ['bandName' => $feat->band_name]) }}" class="rounded border border-white/20 bg-white/5 px-2.5 py-1 font-display text-[10px] uppercase tracking-wider text-white hover:bg-[#c32720] hover:border-[#c32720] transition-colors">
+                                            Ver perfil
+                                        </a>
+                                    @endif
+                                </div>
+                            </div>
+                        </article>
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
+        {{-- ═══════════ CATÁLOGO PRINCIPAL: EL MURO ═══════════ --}}
+        <section class="mx-auto max-w-[1220px] px-4 sm:px-6 pt-6 pb-16">
+            {{-- Barra de vistas (Recientes / Populares + Grid / Lista) --}}
+            <div class="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-3 mb-6">
+                <div class="flex flex-wrap items-center gap-4 sm:gap-6">
+                    <h2 class="font-display text-xl uppercase tracking-[0.1em] text-white">El Muro</h2>
+                    <nav aria-label="Orden del catálogo" class="flex items-center gap-4 text-xs font-display uppercase tracking-[0.14em]">
+                        <a href="{{ $formAction . '?' . http_build_query(array_filter(['search' => $search ?? '', 'country' => $selectedCountryVal, 'plan' => $selectedPlanKey, 'has_audio' => $hasAudioFilter ? 1 : null, 'sort' => 'recent', 'view' => $currentView])) }}"
+                           class="pb-1 border-b-2 transition-colors {{ $currentSort === 'recent' ? 'border-[#c32720] text-white' : 'border-transparent text-gray-400 hover:text-white' }}">
+                            Recientes
+                        </a>
+                        <a href="{{ $formAction . '?' . http_build_query(array_filter(['search' => $search ?? '', 'country' => $selectedCountryVal, 'plan' => $selectedPlanKey, 'has_audio' => $hasAudioFilter ? 1 : null, 'sort' => 'popular', 'view' => $currentView])) }}"
+                           title="Ordenado por interacciones (visitas al perfil y reacciones)"
+                           class="pb-1 border-b-2 transition-colors {{ $currentSort === 'popular' ? 'border-[#c32720] text-white' : 'border-transparent text-gray-400 hover:text-white' }}">
+                            Populares
+                        </a>
+                    </nav>
+                    <span class="hidden md:inline text-[11px] text-gray-400">Populares ordena por interacciones registradas (visitas y reacciones).</span>
+                </div>
+
+                <div class="flex items-center gap-2 text-xs">
+                    <span class="text-gray-400 uppercase tracking-wider text-[10px]">Vista:</span>
+                    <a href="{{ $formAction . '?' . http_build_query(array_filter(['search' => $search ?? '', 'country' => $selectedCountryVal, 'plan' => $selectedPlanKey, 'has_audio' => $hasAudioFilter ? 1 : null, 'sort' => $currentSort, 'view' => 'grid'])) }}"
+                       aria-label="Vista en cuadrícula"
+                       class="inline-flex h-8 w-8 items-center justify-center rounded border {{ $currentView === 'grid' ? 'border-[#c32720] bg-[#c32720] text-white' : 'border-white/15 bg-white/5 text-gray-300 hover:text-white' }}">
+                        ⊞
+                    </a>
+                    <a href="{{ $formAction . '?' . http_build_query(array_filter(['search' => $search ?? '', 'country' => $selectedCountryVal, 'plan' => $selectedPlanKey, 'has_audio' => $hasAudioFilter ? 1 : null, 'sort' => $currentSort, 'view' => 'list'])) }}"
+                       aria-label="Vista en lista"
+                       class="inline-flex h-8 w-8 items-center justify-center rounded border {{ $currentView === 'list' ? 'border-[#c32720] bg-[#c32720] text-white' : 'border-white/15 bg-white/5 text-gray-300 hover:text-white' }}">
+                        ☰
+                    </a>
+                </div>
             </div>
 
-            <div class="mt-8">
-                {{ $talents->links() }}
+            {{-- Grid o Lista de Tarjetas --}}
+            <div class="{{ $currentView === 'list' ? 'space-y-4' : 'grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-stretch' }}">
+                @forelse ($talents as $talent)
+                    @php
+                        $tracks = $talent->media
+                            ? $talent->media->where('type', 'mp3')->filter(fn ($m) => ! empty($m->url))->take(3)->values()
+                            : collect();
+                        $latestTrack = $tracks->first();
+                        $hasDemoTrack = $isDemo && $talent->media && $talent->media->where('type', 'mp3')->isNotEmpty();
+
+                        $planKey = strtolower((string) ($talent->plan ?? 'free'));
+                        $theme = $planThemes[$planKey] ?? $planThemes['free'];
+
+                        $socials = array_filter([
+                            'instagram' => $talent->instagram_url,
+                            'spotify'   => $talent->spotify_url,
+                            'youtube'   => $talent->youtube_url,
+                            'tiktok'    => $talent->tiktok_url,
+                            'website'   => $talent->website_url,
+                        ]);
+                    @endphp
+
+                    <article class="sevenrock-card-motion group relative flex {{ $currentView === 'list' ? 'flex-col sm:flex-row' : 'flex-col' }} overflow-hidden rounded-lg border {{ $theme['border'] }} bg-[#141418] shadow-lg transition-colors duration-200">
+                        {{-- Fotografía con efecto de desplazamiento e inclinación --}}
+                        <div class="sevenrock-card-motion-frame relative {{ $currentView === 'list' ? 'aspect-[16/10] sm:w-64 sm:shrink-0' : 'aspect-[4/3] w-full' }} bg-[#0d0d10]">
+                            @if ($talent->logoUrl())
+                                <img
+                                    src="{{ $talent->logoUrl() }}"
+                                    alt="{{ $talent->band_name }}"
+                                    loading="lazy"
+                                    decoding="async"
+                                    class="sevenrock-card-motion-media h-full w-full object-cover"
+                                >
+                            @else
+                                <div class="flex h-full w-full items-center justify-center bg-[#101012] text-gray-500">
+                                    <span class="font-display text-2xl tracking-widest">7RR</span>
+                                </div>
+                            @endif
+
+                            {{-- Badges sobre la imagen --}}
+                            <div class="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-10 flex items-start justify-between gap-2">
+                                <span class="rounded border {{ $theme['badge'] }} px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider backdrop-blur-xs">
+                                    {{ $theme['label'] }}
+                                </span>
+                                @if ($isDemo)
+                                    <span class="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-black shadow">
+                                        Demostración
+                                    </span>
+                                @elseif ($talent->is_featured)
+                                    <span class="rounded bg-[#c32720] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow">
+                                        Destacada
+                                    </span>
+                                @endif
+                            </div>
+
+                            {{-- Detalle sutil de papel rasgado en la base de la foto --}}
+                            <div class="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-[#141418]" style="clip-path: polygon(0 100%, 0 35%, 8% 70%, 16% 20%, 27% 75%, 39% 25%, 52% 80%, 64% 30%, 76% 75%, 89% 25%, 100% 65%, 100% 100%);"></div>
+                        </div>
+
+                        {{-- Cuerpo de la tarjeta --}}
+                        <div class="flex flex-1 flex-col justify-between p-4">
+                            <div>
+                                <h3 class="font-display text-lg uppercase tracking-[0.06em] text-white {{ $theme['hoverText'] }} transition-colors line-clamp-1">
+                                    {{ $talent->band_name }}
+                                </h3>
+                                <p class="mt-0.5 flex items-center gap-1 text-[11px] text-gray-400">
+                                    <span aria-hidden="true">📍</span>
+                                    <span>{{ $talent->country ?: 'Escena independiente' }}</span>
+                                </p>
+                                <p class="mt-2.5 text-xs leading-relaxed text-gray-300 line-clamp-3">
+                                    {{ $talent->bio ?: 'Proyecto musical independiente en el catálogo de Seven Rock Radio.' }}
+                                </p>
+                            </div>
+
+                            <div class="mt-4 space-y-3">
+                                {{-- Audio aprobado (independiente, sin anidar en otro enlace) --}}
+                                @if ($latestTrack)
+                                    <div class="rounded border border-white/10 bg-black/40 p-2.5" data-muro-audio-box>
+                                        <div class="flex items-center gap-2.5">
+                                            <button type="button" data-muro-play data-src="{{ $latestTrack->url }}" aria-label="Reproducir adelanto de {{ $talent->band_name }}" class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-black hover:bg-[#c32720] hover:text-white transition-colors">
+                                                <span data-play-icon aria-hidden="true">▶</span>
+                                            </button>
+                                            <div class="min-w-0 flex-1">
+                                                <div class="truncate text-[10px] font-medium text-gray-300">{{ $latestTrack->title ?: $latestTrack->filename }}</div>
+                                                <input type="range" min="0" max="100" value="0" data-muro-seek aria-label="Progreso de audio" class="lucille-range-slider mt-1 w-full">
+                                            </div>
+                                        </div>
+                                        <audio preload="none" class="hidden"></audio>
+                                    </div>
+                                @elseif ($hasDemoTrack)
+                                    <div class="rounded border border-white/10 bg-black/40 p-2.5 text-[11px] text-gray-400 flex items-center justify-between">
+                                        <span>▶ Adelanto de audio (demostración)</span>
+                                        <span class="text-[10px] text-amber-300">Demo</span>
+                                    </div>
+                                @endif
+
+                                {{-- Métrica fiel + Redes sociales --}}
+                                <div class="flex items-center justify-between gap-2 text-[11px] text-gray-400">
+                                    <span title="Visitas al perfil y reacciones">{{ $talent->interacts }} interacciones</span>
+                                    @if (! empty($socials))
+                                        <div class="flex items-center gap-2">
+                                            @foreach ($socials as $network => $socialUrl)
+                                                <a href="{{ $socialUrl }}" target="_blank" rel="noopener noreferrer" aria-label="{{ ucfirst($network) }} de {{ $talent->band_name }}" class="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 text-[10px] uppercase text-gray-300 hover:border-[#c32720] hover:text-white transition-colors">
+                                                    {{ strtoupper(substr($network, 0, 2)) }}
+                                                </a>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                </div>
+
+                                {{-- Botón principal --}}
+                                @if ($isDemo)
+                                    <button type="button" disabled aria-label="Vista previa de demostración para {{ $talent->band_name }}" class="w-full rounded border border-white/15 bg-white/5 py-2 font-display text-xs uppercase tracking-[0.16em] text-gray-300 cursor-not-allowed">
+                                        Vista previa (Demo)
+                                    </button>
+                                @else
+                                    <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}" aria-label="Ver perfil de {{ $talent->band_name }}" class="block w-full rounded border border-[#c32720]/60 bg-[#c32720]/15 py-2 text-center font-display text-xs font-semibold uppercase tracking-[0.16em] text-white hover:bg-[#c32720] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                                        Ver perfil
+                                    </a>
+                                @endif
+                            </div>
+                        </div>
+                    </article>
+                @empty
+                    <div class="col-span-full rounded-lg border border-white/10 bg-[#141418] p-10 text-center">
+                        <h3 class="font-display text-xl uppercase tracking-[0.10em] text-white">
+                            {{ $hasActiveFilters ? 'Búsqueda sin resultados' : 'Catálogo del Muro del Rock' }}
+                        </h3>
+                        <p class="mt-2 text-sm text-gray-400 max-w-md mx-auto">
+                            {{ $hasActiveFilters ? 'No se encontraron bandas con los filtros seleccionados.' : 'Todavía no hay bandas visibles en esta vista.' }}
+                        </p>
+                        <div class="mt-5 flex flex-wrap justify-center gap-3">
+                            @if ($hasActiveFilters)
+                                <a href="{{ $formAction }}" class="rounded bg-[#c32720] px-5 py-2 text-xs font-display uppercase tracking-wider text-white">Limpiar filtros</a>
+                            @endif
+                            <a href="{{ route('talents.register') }}" class="rounded border border-white/15 bg-white/5 px-5 py-2 text-xs font-display uppercase tracking-wider text-white hover:bg-white/10">Registrar banda</a>
+                        </div>
+                    </div>
+                @endforelse
+            </div>
+
+            {{-- Paginación --}}
+            @if ($talents->hasPages())
+                <div class="mt-8">
+                    {{ $talents->links() }}
+                </div>
+            @endif
+        </section>
+
+        {{-- ═══════════ CIERRE CON INVITACIÓN A REGISTRAR BANDA (BORDE PAPEL RASGADO) ═══════════ --}}
+        <section class="relative border-t border-white/10 bg-[#0b0b0e] py-12 overflow-hidden">
+            <div class="mx-auto max-w-[1220px] px-4 sm:px-6">
+                <div class="relative overflow-hidden rounded-lg border border-[#c32720]/40 bg-[linear-gradient(90deg,rgba(195,39,32,0.22)_0%,rgba(16,16,20,0.96)_45%,rgba(16,16,20,0.98)_100%)] p-6 sm:p-8 shadow-2xl">
+                    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+                        <div>
+                            <h2 class="font-display text-2xl sm:text-3xl font-bold uppercase tracking-[0.06em] text-white">
+                                ¿Tienes una banda?
+                            </h2>
+                            <p class="mt-1.5 text-xs sm:text-sm uppercase tracking-[0.12em] text-gray-300">
+                                Súbela al Muro del Rock, muestra tu música y conecta con la audiencia de Seven Rock Radio.
+                            </p>
+                        </div>
+                        <a href="{{ route('talents.register') }}" class="inline-flex shrink-0 items-center justify-center gap-2 rounded bg-[#c32720] hover:bg-[#a9201a] px-6 py-3 font-display text-xs font-bold uppercase tracking-[0.16em] text-white shadow-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                            Subir mi banda <span aria-hidden="true">&rarr;</span>
+                        </a>
+                    </div>
+                </div>
             </div>
         </section>
     </div>
 
     @push('scripts')
     <script>
-    document.addEventListener('click', function (e) {
-        const btn = e.target.closest('[data-track]');
-        if (!btn) return;
-        const box = btn.closest('[data-playlist]');
-        if (!box) return;
-        const audio = box.querySelector('audio');
-        if (!audio) return;
-        
-        box.querySelectorAll('[data-track]').forEach(el => el.classList.remove('bg-white/5', 'text-white'));
-        btn.classList.add('bg-white/5', 'text-white');
-        
-        audio.src = btn.dataset.src;
-        audio.play().catch(() => {});
+    document.addEventListener('DOMContentLoaded', () => {
+        let activeAudio = null;
+        let activeBtn = null;
+
+        document.addEventListener('click', (e) => {
+            const playBtn = e.target.closest('[data-muro-play]');
+            if (playBtn) {
+                const box = playBtn.closest('[data-muro-audio-box]');
+                const audio = box?.querySelector('audio');
+                const seek = box?.querySelector('[data-muro-seek]');
+                const icon = playBtn.querySelector('[data-play-icon]');
+                if (!audio || !playBtn.dataset.src) return;
+
+                if (activeAudio && activeAudio !== audio) {
+                    activeAudio.pause();
+                    if (activeBtn) {
+                        const prevIcon = activeBtn.querySelector('[data-play-icon]');
+                        if (prevIcon) prevIcon.textContent = '▶';
+                    }
+                }
+
+                if (!audio.src) {
+                    audio.src = playBtn.dataset.src;
+                }
+
+                if (audio.paused) {
+                    audio.play().then(() => {
+                        if (icon) icon.textContent = '❚❚';
+                        activeAudio = audio;
+                        activeBtn = playBtn;
+                    }).catch(() => {});
+                } else {
+                    audio.pause();
+                    if (icon) icon.textContent = '▶';
+                }
+
+                if (seek && !audio.dataset.boundSeek) {
+                    audio.dataset.boundSeek = '1';
+                    audio.addEventListener('timeupdate', () => {
+                        if (audio.duration) {
+                            seek.value = Math.round((audio.currentTime / audio.duration) * 100);
+                        }
+                    });
+                    audio.addEventListener('ended', () => {
+                        if (icon) icon.textContent = '▶';
+                        seek.value = 0;
+                    });
+                    seek.addEventListener('input', () => {
+                        if (audio.duration) {
+                            audio.currentTime = (seek.value / 100) * audio.duration;
+                        }
+                    });
+                }
+            }
+
+            const quickBtn = e.target.closest('[data-quick-audio]');
+            if (quickBtn && quickBtn.dataset.quickAudio) {
+                if (!activeAudio) {
+                    activeAudio = new Audio();
+                }
+                if (activeAudio.src === quickBtn.dataset.quickAudio && !activeAudio.paused) {
+                    activeAudio.pause();
+                } else {
+                    activeAudio.src = quickBtn.dataset.quickAudio;
+                    activeAudio.play().catch(() => {});
+                }
+            }
+        });
     });
     </script>
     @endpush

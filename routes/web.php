@@ -389,6 +389,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::delete('/{taxonomy}', 'destroy')->name('destroy');
     });
 
+    Route::get('/muro-del-rock/preview', [TalentPublicProfileController::class, 'preview'])->name('muro.preview');
+
     Route::controller(AdminMasterProgramController::class)->prefix('master-programs')->name('master-programs.')->group(function (): void {
         Route::get('/', 'index')->name('index');
         Route::get('/reporte', 'report')->name('report');
