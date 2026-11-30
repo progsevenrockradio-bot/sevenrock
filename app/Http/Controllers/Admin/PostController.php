@@ -131,7 +131,14 @@ class PostController extends Controller
                 $typeChangeAudit = $data['_editorial_type_changed'] ?? null;
                 unset($data['_editorial_type_changed']);
                 $data['slug'] = $data['slug'] ?: Str::slug($data['title']);
+                $previousImage = trim((string) ($lockedPost->getRawOriginal('featured_image') ?: ($lockedPost->featured_image ?? '')));
                 $data['featured_image'] = $this->resolveImage($request, $lockedPost->featured_image, $data['featured_image'] ?? null);
+                $resolvedImage = trim((string) ($data['featured_image'] ?? ''));
+                if ($request->hasFile('featured_image_file') || ($resolvedImage !== '' && $resolvedImage !== $previousImage)) {
+                    $data['image_focal_mode'] = 'auto';
+                    $data['image_focal_x'] = null;
+                    $data['image_focal_y'] = null;
+                }
                 $data = $this->persistableAttributes($data);
 
                 // Si el post procede de la ingesta editorial de correo, exigir las compuertas editoriales
@@ -400,6 +407,9 @@ class PostController extends Controller
             'source_url' => ['nullable', 'url', 'max:2048'],
             'image_source' => ['nullable', 'string', 'max:255'],
             'image_alt' => ['nullable', 'string', 'max:255'],
+            'image_focal_mode' => ['nullable', 'string', Rule::in(['auto', 'manual'])],
+            'image_focal_x' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'image_focal_y' => ['nullable', 'integer', 'min:0', 'max:100'],
             'meta_title' => ['nullable', 'string', 'max:120'],
             'meta_description' => ['nullable', 'string'],
             'published_at' => ['nullable', 'date'],
@@ -419,6 +429,20 @@ class PostController extends Controller
 
         $validated['en_memoria'] = $request->boolean('en_memoria');
         $validated['en_memoria_nombre'] = trim((string) ($validated['en_memoria_nombre'] ?? '')) ?: null;
+
+        $focalMode = ($validated['image_focal_mode'] ?? 'auto') === 'manual' ? 'manual' : 'auto';
+        $validated['image_focal_mode'] = $focalMode;
+        if ($focalMode === 'manual') {
+            $validated['image_focal_x'] = isset($validated['image_focal_x']) && $validated['image_focal_x'] !== ''
+                ? max(0, min(100, (int) $validated['image_focal_x']))
+                : 50;
+            $validated['image_focal_y'] = isset($validated['image_focal_y']) && $validated['image_focal_y'] !== ''
+                ? max(0, min(100, (int) $validated['image_focal_y']))
+                : 22;
+        } else {
+            $validated['image_focal_x'] = null;
+            $validated['image_focal_y'] = null;
+        }
 
         $validated['author'] = trim((string) ($validated['author'] ?? '')) !== ''
             ? trim((string) $validated['author'])
@@ -559,6 +583,9 @@ class PostController extends Controller
             'source_url',
             'image_source',
             'image_alt',
+            'image_focal_mode',
+            'image_focal_x',
+            'image_focal_y',
             'meta_title',
             'meta_description',
             'status',

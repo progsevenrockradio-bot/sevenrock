@@ -41,6 +41,7 @@
                                              alt="{{ $post->image_alt ?: $post->title }}"
                                              onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
                                              class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                             style="object-position: {{ $post->featuredImageObjectPosition() }};"
                                              loading="lazy" decoding="async">
                                         <div class="hidden h-full w-full flex-col items-center justify-center p-4 bg-lucille-surface text-center border border-lucille-line/20">
                                             <div class="w-8 h-8 rounded-full bg-lucille-accent/10 border border-lucille-accent/30 flex items-center justify-center mb-2">

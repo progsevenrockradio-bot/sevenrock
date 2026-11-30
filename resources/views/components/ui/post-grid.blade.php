@@ -25,6 +25,7 @@
                         alt="{{ $imageAlt }}"
                         onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden'); this.nextElementSibling.classList.add('flex');"
                         class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
                         loading="lazy"
                         decoding="async"
                     >

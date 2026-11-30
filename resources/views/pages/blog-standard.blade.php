@@ -45,14 +45,16 @@
                             {{-- Featured Hero Post Card --}}
                             <article class="blog-card-hero group">
                                 @if ($image)
+                                    @php $objectPosition = \App\Models\Post::resolveObjectPosition($post); @endphp
                                     <div class="relative hero-image-wrapper mb-6 md:mb-0 shrink-0 overflow-hidden rounded-xl border border-white/5 shadow-2xl aspect-video bg-[#0c0c0c]">
-                                        <a href="{{ $url }}" class="block hero-slide" style="background-image: url('{{ str_starts_with($image, 'http') ? $image : asset($image) }}');">
+                                        <a href="{{ $url }}" class="block hero-slide" style="background-image: url('{{ str_starts_with($image, 'http') ? $image : asset($image) }}'); background-position: {{ $objectPosition }};">
                                             <img
                                                 src="{{ str_starts_with($image, 'http') ? $image : asset($image) }}"
                                                 alt="{{ data_get($post, 'image_alt') ?: $title }}"
                                                 width="1200"
                                                 height="675"
                                                 class="hero-slide-img transition duration-500 ease-out group-hover:scale-102"
+                                                style="object-position: {{ $objectPosition }};"
                                                 loading="lazy"
                                                 decoding="async"
                                             >
@@ -161,6 +163,7 @@
                                                 width="640"
                                                 height="360"
                                                 class="w-full h-full object-cover transition duration-500 ease-out group-hover:scale-102"
+                                                style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
                                                 loading="lazy"
                                                 decoding="async"
                                             >

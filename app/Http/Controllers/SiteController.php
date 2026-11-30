@@ -1235,6 +1235,10 @@ class SiteController extends Controller
                     'image' => $post->featured_image_url,
                     'image_source' => $post->image_source,
                     'image_alt' => $post->image_alt,
+                    'image_object_position' => $post->featuredImageObjectPosition(),
+                    'image_focal_mode' => $post->image_focal_mode ?? 'auto',
+                    'image_focal_x' => $post->image_focal_x,
+                    'image_focal_y' => $post->image_focal_y,
                     'facebook_url' => $post->facebook_url,
                     'instagram_url' => $post->instagram_url,
                     'twitter_url' => $post->twitter_url,
@@ -1541,6 +1545,7 @@ class SiteController extends Controller
                             'has_image' => $rawImage !== '',
                             'image' => $imageUrl,
                             'image_alt' => trim((string) ($post->image_alt ?: $post->title)),
+                            'image_object_position' => $post->featuredImageObjectPosition(),
                             'url' => $post->url,
                         ];
                     })

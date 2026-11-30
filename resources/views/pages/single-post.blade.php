@@ -147,8 +147,15 @@
                     <article>
                         @if (!empty($post['image']))
                             <figure class="mb-6">
-                                <div class="relative embedded-wall-socket overflow-hidden rounded-xl border border-white/5 aspect-video bg-[#0c0c0c]">
-                                    <img src="{{ str_starts_with($post['image'], 'http') ? $post['image'] : asset($post['image']) }}" alt="{{ data_get($post, 'image_alt') ?: $post['title'] }}" width="1200" height="675" class="mb-0 w-full h-full object-cover" loading="eager" decoding="async">
+                                <div class="relative embedded-wall-socket overflow-hidden rounded-xl border border-white/5 bg-[#0c0c0c]">
+                                    <img
+                                        src="{{ str_starts_with($post['image'], 'http') ? $post['image'] : asset($post['image']) }}"
+                                        alt="{{ data_get($post, 'image_alt') ?: $post['title'] }}"
+                                        class="mb-0 block w-full h-auto mx-auto"
+                                        style="max-height: 75vh; object-fit: contain; object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
+                                        loading="eager"
+                                        decoding="async"
+                                    >
                                     @if (data_get($post, 'en_memoria'))
                                         <x-luto :nombre="data_get($post, 'en_memoria_nombre')" />
                                     @endif

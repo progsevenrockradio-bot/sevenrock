@@ -18,11 +18,35 @@ class Post extends Model
     use Auditable;
     use \Illuminate\Database\Eloquent\SoftDeletes;
 
+    public const DEFAULT_CARD_OBJECT_POSITION = '50% 22%';
+
     protected static function booted(): void
     {
         $bumpVersion = static function (): void {
             Cache::forever('cache.version.posts', now()->timestamp);
         };
+
+        static::saving(static function (Post $post): void {
+            if (! $post->exists || ! $post->isDirty('featured_image')) {
+                return;
+            }
+
+            $originalImage = trim((string) ($post->getOriginal('featured_image') ?? ''));
+            $currentImage = trim((string) ($post->featured_image ?? ''));
+
+            if ($originalImage !== '' && $currentImage !== '' && $originalImage !== $currentImage) {
+                $table = $post->getTable();
+                if (Schema::hasColumn($table, 'image_focal_mode')) {
+                    $post->image_focal_mode = 'auto';
+                }
+                if (Schema::hasColumn($table, 'image_focal_x')) {
+                    $post->image_focal_x = null;
+                }
+                if (Schema::hasColumn($table, 'image_focal_y')) {
+                    $post->image_focal_y = null;
+                }
+            }
+        });
 
         static::saved($bumpVersion);
         static::deleted($bumpVersion);
@@ -60,6 +84,9 @@ class Post extends Model
         'source_url',
         'image_source',
         'image_alt',
+        'image_focal_mode',
+        'image_focal_x',
+        'image_focal_y',
         'meta_title',
         'meta_description',
         'published_at',
@@ -90,7 +117,37 @@ class Post extends Model
             'is_published' => 'bool',
             'timezone' => 'string',
             'en_memoria' => 'boolean',
+            'image_focal_x' => 'integer',
+            'image_focal_y' => 'integer',
         ];
+    }
+
+    public function featuredImageObjectPosition(): string
+    {
+        return self::resolveObjectPosition($this);
+    }
+
+    public static function resolveObjectPosition(mixed $post): string
+    {
+        $explicit = trim((string) data_get($post, 'image_object_position', ''));
+        if ($explicit !== '' && preg_match('/^\d{1,3}%\s+\d{1,3}%$/', $explicit)) {
+            return $explicit;
+        }
+
+        $mode = strtolower(trim((string) data_get($post, 'image_focal_mode', 'auto')));
+        if ($mode === 'manual') {
+            $x = data_get($post, 'image_focal_x');
+            $y = data_get($post, 'image_focal_y');
+
+            if (is_numeric($x) && is_numeric($y)) {
+                $clampedX = max(0, min(100, (int) round((float) $x)));
+                $clampedY = max(0, min(100, (int) round((float) $y)));
+
+                return "{$clampedX}% {$clampedY}%";
+            }
+        }
+
+        return self::DEFAULT_CARD_OBJECT_POSITION;
     }
 
     public function getContentAttribute(mixed $value): array

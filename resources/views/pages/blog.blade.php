@@ -33,6 +33,7 @@
                                 width="1200"
                                 height="800"
                                 class="lucille-card-bg absolute inset-0 aspect-[3/2] h-full w-full object-cover opacity-55 transition duration-500 ease-out"
+                                style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
                                 loading="lazy"
                                 decoding="async"
                             >

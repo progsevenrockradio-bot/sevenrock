@@ -317,11 +317,68 @@
                 @endif
             </div>
             
-            @if ($post->featured_image_url)
-                <div class="mb-4 overflow-hidden rounded-lg border border-white/10 bg-black">
-                    <img src="{{ $post->featured_image_url }}" alt="Vista previa de imagen destacada" class="w-full h-auto object-cover max-h-48" loading="lazy">
-                </div>
-            @endif
+            @php
+                $initialFocalMode = old('image_focal_mode', $post->image_focal_mode ?: 'auto') === 'manual' ? 'manual' : 'auto';
+                $initialFocalX = (int) old('image_focal_x', $post->image_focal_x ?? 50);
+                $initialFocalY = (int) old('image_focal_y', $post->image_focal_y ?? 22);
+                $initialPreviewUrl = $post->featured_image_url ?: '';
+            @endphp
+
+            <div
+                x-data="{
+                    focalMode: @js($initialFocalMode),
+                    focalX: {{ max(0, min(100, $initialFocalX)) }},
+                    focalY: {{ max(0, min(100, $initialFocalY)) }},
+                    previewUrl: @js($initialPreviewUrl),
+                    objectPosition() {
+                        return this.focalMode === 'manual'
+                            ? `${this.focalX}% ${this.focalY}%`
+                            : '50% 22%';
+                    },
+                    resetAuto() {
+                        this.focalMode = 'auto';
+                        this.focalX = 50;
+                        this.focalY = 22;
+                    },
+                    onImageChanged(newUrl) {
+                        this.resetAuto();
+                        if (typeof newUrl === 'string' && newUrl.trim() !== '') {
+                            this.previewUrl = newUrl.trim();
+                        }
+                    },
+                    onFileSelected(event) {
+                        this.resetAuto();
+                        const file = event?.target?.files?.[0];
+                        if (file) {
+                            this.previewUrl = URL.createObjectURL(file);
+                        }
+                    }
+                }"
+                class="space-y-4"
+            >
+                <template x-if="previewUrl">
+                    <div class="space-y-2">
+                        <div class="relative overflow-hidden rounded-lg border border-white/10 bg-black aspect-[4/3]">
+                            <img
+                                :src="previewUrl"
+                                alt="Vista previa de encuadre en tarjeta"
+                                class="h-full w-full object-cover"
+                                :style="`object-position: ${objectPosition()};`"
+                                loading="lazy"
+                            >
+                            <span
+                                x-show="focalMode === 'manual'"
+                                x-cloak
+                                class="pointer-events-none absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white bg-[#c32720] shadow"
+                                :style="`left: ${focalX}%; top: ${focalY}%;`"
+                                aria-hidden="true"
+                            ></span>
+                        </div>
+                        <p class="text-[11px] text-gray-400">
+                            Vista previa de tarjeta (4:3) · Enfoque: <span class="text-gray-200 font-medium" x-text="focalMode === 'manual' ? `Manual (${focalX}% / ${focalY}%)` : 'Automático (preferencia superior)'"></span>
+                        </p>
+                    </div>
+                </template>
 
             @if ($post->image_fetch_error)
                 <div class="mb-4 rounded-lg border border-rose-900/40 bg-rose-950/30 p-3 text-xs text-rose-300">
@@ -338,7 +395,6 @@
                 </div>
             @endif
 
-            <div class="space-y-4">
                 <div>
                     <label for="featured_image_input" class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Ruta o URL de imagen</label>
                     <input
@@ -346,6 +402,7 @@
                         x-ref="featuredImageInput"
                         name="featured_image"
                         value="{{ old('featured_image', $post->featured_image) }}"
+                        @change="onImageChanged($event.target.value)"
                         class="w-full rounded-lg border {{ $errors->has('featured_image') ? 'border-rose-500/70' : 'border-white/10' }} bg-black/40 px-3.5 py-2 text-sm text-gray-100 placeholder-gray-500 focus:border-[#c32720] focus:outline-none"
                         placeholder="https://res.cloudinary.com/dutx97jzy/image/upload/... o ruta relativa"
                         aria-describedby="{{ $imageRejection ? 'featured_image_rejection_inline' : '' }}"
@@ -379,7 +436,73 @@
 
                 <div>
                     <label class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Subir archivo de imagen</label>
-                    <input type="file" name="featured_image_file" accept="image/*" class="block w-full text-xs text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-white/10 file:text-gray-200 hover:file:bg-white/20">
+                    <input type="file" name="featured_image_file" accept="image/*" @change="onFileSelected($event)" class="block w-full text-xs text-gray-400 file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-white/10 file:text-gray-200 hover:file:bg-white/20">
+                </div>
+
+                {{-- Encuadre en tarjetas (opcional; automático por defecto) --}}
+                <div class="pt-3 border-t border-white/10 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="image_focal_mode" class="block text-xs font-medium uppercase tracking-wider text-gray-300">Encuadre en tarjetas</label>
+                        <span class="text-[11px] text-gray-400">Opcional</span>
+                    </div>
+                    <select
+                        id="image_focal_mode"
+                        name="image_focal_mode"
+                        x-model="focalMode"
+                        class="w-full rounded-lg border border-white/10 bg-black/40 px-3 py-1.5 text-xs text-gray-100 focus:border-[#c32720] focus:outline-none"
+                    >
+                        <option value="auto">Automático (recomendado)</option>
+                        <option value="manual">Ajuste manual</option>
+                    </select>
+
+                    <div x-show="focalMode === 'manual'" x-cloak class="space-y-3 rounded-lg border border-white/10 bg-black/30 p-3">
+                        <div>
+                            <div class="flex items-center justify-between text-[11px] text-gray-300 mb-1">
+                                <label for="image_focal_x">Desplazamiento horizontal</label>
+                                <span x-text="`${focalX}%`"></span>
+                            </div>
+                            <input
+                                id="image_focal_x"
+                                type="range"
+                                min="0"
+                                max="100"
+                                step="1"
+                                name="image_focal_x"
+                                x-model.number="focalX"
+                                :disabled="focalMode !== 'manual'"
+                                class="lucille-range-slider w-full"
+                            >
+                        </div>
+                        <div>
+                            <div class="flex items-center justify-between text-[11px] text-gray-300 mb-1">
+                                <label for="image_focal_y">Desplazamiento vertical</label>
+                                <span x-text="`${focalY}%`"></span>
+                            </div>
+                            <input
+                                id="image_focal_y"
+                                type="range"
+                                min="0"
+                                max="100"
+                                step="1"
+                                name="image_focal_y"
+                                x-model.number="focalY"
+                                :disabled="focalMode !== 'manual'"
+                                class="lucille-range-slider w-full"
+                            >
+                        </div>
+                        <div class="flex items-center justify-between gap-2 pt-1">
+                            <button
+                                type="button"
+                                @click="resetAuto()"
+                                class="inline-flex items-center rounded border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-gray-200 hover:bg-white/10 focus:outline-none focus:ring-2 focus:ring-[#c32720]"
+                            >
+                                Restablecer encuadre automático
+                            </button>
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-gray-400">
+                        Se aplica en tarjetas de Noticias y Efemérides sin alterar el archivo original. Al cambiar la imagen, vuelve automáticamente a Automático.
+                    </p>
                 </div>
 
                 <div class="pt-3 border-t border-white/10 space-y-3">
