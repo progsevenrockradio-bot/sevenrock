@@ -6056,24 +6056,25 @@ audio.dark-audio {
 
 .hero-rocks-section {
     overflow: hidden;
-    height: 340px;
+    height: 540px;
 }
 
 @media (min-width: 640px) {
     .hero-rocks-section {
-        height: 70svh;
+        height: 76svh;
+        min-height: 560px;
     }
 }
 
 @media (min-width: 768px) {
     .hero-rocks-section {
-        height: 960px;
+        height: 760px;
     }
 }
 
 @media (min-width: 1280px) {
     .hero-rocks-section {
-        height: 868px;
+        height: 780px;
     }
 }
 

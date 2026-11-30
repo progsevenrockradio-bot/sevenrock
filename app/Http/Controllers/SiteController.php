@@ -41,18 +41,19 @@ class SiteController extends Controller
 
         [$events, $newReleases, $agencies] = $this->homeCollections();
         [$noticiasRock, $efemerides]       = $this->homePosts();
+        $featuredVideos = $this->safeValue(
+            fn () => Video::query()->where('is_featured', true)->latest()->take(3)->get(),
+            collect()
+        );
 
         [$heroAutoSlides, $nextProgramData] = $this->buildHeroAutoSlides(
-            $theme, $noticiasRock, $newReleases
+            $theme, $noticiasRock, $efemerides, $newReleases, $featuredVideos
         );
 
         return view('pages.home', [
             'events'         => $events,
             'album'          => $latestAlbum,
-            'featuredVideos' => $this->safeValue(
-                fn () => Video::query()->where('is_featured', true)->latest()->take(3)->get(),
-                collect()
-            ),
+            'featuredVideos' => $featuredVideos,
             'galleryImages'   => $galleryImages,
             'posts'           => $this->latestPosts($noticiasRock->pluck('id')->map(static fn ($id): int => (int) $id)->all()),
             'noticiasRock'    => $noticiasRock,
@@ -224,188 +225,205 @@ class SiteController extends Controller
     }
 
     /**
-     * Build the dynamic hero auto-slides array.
+     * Build the ordered hero intermediate group slides.
      *
-     * @param  \Illuminate\Database\Eloquent\Collection  $noticiasRock
-     * @param  \Illuminate\Database\Eloquent\Collection  $newReleases
+     * Sequence of intermediate groups:
+     * 1. Programas (prioritizing live program)
+     * 2. Noticias
+     * 3. Efemérides
+     * 4. Nuevos lanzamientos
+     * 5. Vídeos
+     *
+     * @param  \Illuminate\Support\Collection  $noticiasRock
+     * @param  \Illuminate\Support\Collection  $efemerides
+     * @param  \Illuminate\Support\Collection  $newReleases
+     * @param  \Illuminate\Support\Collection  $featuredVideos
      * @return array{0: array<int, array<string, mixed>>, 1: array<string, mixed>|null}
      */
     private function buildHeroAutoSlides(
         ThemeSetting $theme,
         \Illuminate\Support\Collection $noticiasRock,
-        \Illuminate\Support\Collection $newReleases
+        \Illuminate\Support\Collection $efemerides,
+        \Illuminate\Support\Collection $newReleases,
+        \Illuminate\Support\Collection $featuredVideos
     ): array {
-        if (! $theme->hero_auto_slides) {
-            return [[], null];
-        }
-
-        $slides = [];
-
-        $seed = crc32(date('Y-m-d'));
-        mt_srand($seed);
-
-        // Slide 1 — Noticias del Día (scattered grid)
-        $newsItems = $noticiasRock->take(5)->filter(fn ($p) => $p->featured_image_url)->values();
-        $newsTotal = $newsItems->count();
-        if ($newsTotal >= 2) {
-            $slides[] = [
-                'type'     => 'scattered-grid',
-                'label'    => 'Noticias del Día',
-                'programs' => $newsItems->map(fn ($p, $idx) => [
-                    'image'    => $p->featured_image_url,
-                    'title'    => $p->title,
-                    'host'     => '',
-                    'schedule' => '',
-                    'badge'    => 'Noticia',
-                    'is_main'  => $idx === 0,
-                    'styles'   => $this->generateRandomStylesForCard($idx, $newsTotal),
-                ])->toArray(),
-            ];
-        }
-
-        // Slide 2 — Nuevos Lanzamientos (scattered grid)
-        $releaseItems = $newReleases->take(5)->filter(fn ($r) => $r->cover_image_url)->values();
-        $releaseTotal = $releaseItems->count();
-        if ($releaseTotal >= 2) {
-            $slides[] = [
-                'type'     => 'scattered-grid',
-                'label'    => 'Nuevos Lanzamientos',
-                'programs' => $releaseItems->map(fn ($r, $idx) => [
-                    'image'    => $r->cover_image_url,
-                    'title'    => $r->title,
-                    'host'     => $r->artist_name,
-                    'schedule' => '',
-                    'badge'    => 'Lanzamiento',
-                    'is_main'  => $idx === 0,
-                    'styles'   => $this->generateRandomStylesForCard($idx, $releaseTotal),
-                ])->toArray(),
-            ];
-        }
-
-        // Slide 3 — Programas del Día (multi-card grid)
         $nextProgramData = $this->safeValue(
             fn () => app(ProgramScheduleService::class)->resolve(5),
             app(ProgramScheduleService::class)->fallback()
         );
 
-        $programSlide = $this->buildProgramSlide($nextProgramData);
+        if (! $theme->hero_auto_slides) {
+            return [[], $nextProgramData];
+        }
+
+        $tilts = [-2.4, 1.8, -1.6, 2.2];
+        $slides = [];
+
+        // 1. Programas
+        $programSlide = $this->buildProgramSlide($nextProgramData, $tilts);
         if ($programSlide !== null) {
             $slides[] = $programSlide;
         }
 
+        // 2. Noticias
+        $newsItems = $noticiasRock->filter(fn ($p) => ! empty($p->featured_image_url))->take(4)->values();
+        if ($newsItems->isNotEmpty()) {
+            $slides[] = [
+                'type'  => 'group-cards',
+                'group' => 'news',
+                'label' => 'Noticias Rock',
+                'cards' => $newsItems->map(fn ($p, $idx) => [
+                    'image'           => $p->featured_image_url,
+                    'object_position' => $p->featuredImageObjectPosition(),
+                    'title'           => trim((string) $p->title),
+                    'subtitle'        => $p->published_at?->locale('es')->translatedFormat('j \d\e F') ?? '',
+                    'schedule'        => '',
+                    'badge'           => 'Noticia',
+                    'url'             => $p->url,
+                    'external'        => false,
+                    'action_label'    => 'Leer noticia',
+                    'is_main'         => $idx === 0,
+                    'tilt'            => $tilts[$idx % count($tilts)],
+                ])->all(),
+            ];
+        }
+
+        // 3. Efemérides
+        $ephemerisItems = $efemerides->filter(fn ($p) => ! empty($p->featured_image_url))->take(4)->values();
+        if ($ephemerisItems->isNotEmpty()) {
+            $slides[] = [
+                'type'  => 'group-cards',
+                'group' => 'ephemerides',
+                'label' => 'Efemérides del Rock',
+                'cards' => $ephemerisItems->map(fn ($p, $idx) => [
+                    'image'           => $p->featured_image_url,
+                    'object_position' => $p->featuredImageObjectPosition(),
+                    'title'           => trim((string) $p->title),
+                    'subtitle'        => $p->published_at?->locale('es')->translatedFormat('j \d\e F') ?? '',
+                    'schedule'        => '',
+                    'badge'           => 'Efeméride',
+                    'url'             => $p->url,
+                    'external'        => false,
+                    'action_label'    => 'Leer efeméride',
+                    'is_main'         => $idx === 0,
+                    'tilt'            => $tilts[$idx % count($tilts)],
+                ])->all(),
+            ];
+        }
+
+        // 4. Nuevos lanzamientos
+        $releaseItems = $newReleases->filter(fn ($r) => ! empty($r->cover_image_url))->take(4)->values();
+        if ($releaseItems->isNotEmpty()) {
+            $slides[] = [
+                'type'  => 'group-cards',
+                'group' => 'releases',
+                'label' => 'Nuevos Lanzamientos',
+                'cards' => $releaseItems->map(fn ($r, $idx) => [
+                    'image'           => $r->cover_image_url,
+                    'object_position' => '50% 15%',
+                    'title'           => trim((string) $r->title),
+                    'subtitle'        => trim((string) $r->artist_name),
+                    'schedule'        => '',
+                    'badge'           => 'Lanzamiento',
+                    'url'             => ! empty($r->slug) ? route('new-releases.single', $r->slug) : route('new-releases.index'),
+                    'external'        => false,
+                    'action_label'    => 'Ver lanzamiento',
+                    'is_main'         => $idx === 0,
+                    'tilt'            => $tilts[$idx % count($tilts)],
+                ])->all(),
+            ];
+        }
+
+        // 5. Vídeos
+        $videoItems = $featuredVideos->filter(fn ($v) => ! empty($v->youtube_url))->take(3)->values();
+        if ($videoItems->isNotEmpty()) {
+            $fallbackVideoImg = $theme->home_video_image_url;
+            $slides[] = [
+                'type'  => 'group-cards',
+                'group' => 'videos',
+                'label' => 'Vídeos Destacados',
+                'cards' => $videoItems->map(fn ($v, $idx) => [
+                    'image'           => $v->resolvedThumbnailUrl($fallbackVideoImg),
+                    'object_position' => $v->thumbnailObjectPosition(),
+                    'title'           => trim((string) $v->title),
+                    'subtitle'        => '',
+                    'schedule'        => '',
+                    'badge'           => $idx === 0 ? 'Nuevo vídeo' : 'Vídeo',
+                    'url'             => (string) $v->youtube_url,
+                    'external'        => true,
+                    'action_label'    => 'Ver vídeo',
+                    'is_main'         => $idx === 0,
+                    'tilt'            => $tilts[$idx % count($tilts)],
+                ])->all(),
+            ];
+        }
+
         return [$slides, $nextProgramData];
-    }
-
-    private function generateRandomStylesForCard(int $idx, int $total): array
-    {
-        // Distribución polar balanceada para que colonicen toda la pantalla.
-        // Dividimos 360 grados entre el total de items.
-        $baseAngle = ($total > 1) ? ($idx / $total) * M_PI * 2 : 0;
-        
-        // Jitter (desviación aleatoria) para que no sea un círculo perfecto
-        $jitter = (mt_rand(-40, 40) / 100); 
-        $angle = $baseAngle + $jitter;
-
-        // Distancia desde el centro (radio elíptico, X más ancho que Y)
-        $distX = mt_rand(15, 55); // 15% a 55%
-        $distY = mt_rand(10, 40); // 10% a 40%
-
-        if ($total === 1) {
-            $distX = 0; 
-            $distY = 0;
-        } elseif ($total === 2) {
-            // Si solo hay dos, alejarlos bien del centro
-            $distX = mt_rand(30, 55);
-        }
-
-        $offsetX = cos($angle) * $distX;
-        $offsetY = sin($angle) * $distY;
-        
-        // Tamaños basados en la cantidad total de imágenes
-        if ($total <= 3) {
-            $size = mt_rand(340, 500); // Gigantes si son pocas
-        } else {
-            $size = mt_rand(240, 480); // Variadas si son muchas
-        }
-
-        return [
-            'size'       => $size,
-            'rotation'   => mt_rand(-20, -2),
-            'offset_x'   => $offsetX,
-            'offset_y'   => $offsetY,
-            'z_index'    => mt_rand(1, 10),
-            'opacity'    => 1, // Opacidad completa para no oscurecer
-            'sepia'      => mt_rand(0, 15) / 100,  // Sepia muy sutil
-            'grayscale'  => mt_rand(0, 10) / 100,   // Casi nada de gris
-            'contrast'   => mt_rand(100, 110) / 100, // Contraste normal
-            'brightness' => mt_rand(95, 105) / 100, // Brillo casi intacto
-            'hue'        => mt_rand(-10, 10),
-            'blend'      => 'normal', // Siempre normal para que no se oscurezca contra el fondo
-            'clip'       => ['none', 'polygon(0 0,100% 0,100% 95%,0 100%)', 'polygon(2% 0,100% 0,98% 100%,0 100%)', 'polygon(0 2%,100% 0,100% 98%,0 100%)'][mt_rand(0, 3)],
-            'tape'       => (bool) mt_rand(0, 1),
-        ];
     }
 
     /**
      * Build the program grid slide card list from the resolved program data.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<int, float>  $tilts
      * @return array<string, mixed>|null
      */
-    private function buildProgramSlide(array $data): ?array
+    private function buildProgramSlide(array $data, array $tilts = [-2.4, 1.8, -1.6, 2.2]): ?array
     {
+        $cards = [];
+
         $programImage = $data['image'] ?? null;
-
-        if (! $programImage || str_contains($programImage, 'lucille/')) {
-            return null;
-        }
-
-        $mainImg = str_starts_with($programImage, 'http') ? $programImage : asset($programImage);
-
-        // Precalcular items válidos para saber el total
-        $validUpcoming = [];
-        foreach ($data['upcoming'] ?? [] as $up) {
-            $upImg = $up['image'] ?? null;
-            if (! $upImg || str_contains($upImg, 'lucille/')) {
-                continue;
-            }
-            $validUpcoming[] = $up;
-        }
-        $totalPrograms = 1 + count($validUpcoming);
-
-        $idx = 0;
-        $cards = [[
-            'image'    => $mainImg,
-            'title'    => $data['title'] ?? 'PROGRAMACIÓN',
-            'host'     => $data['host'] ?? '',
-            'schedule' => $data['schedule'] ?? '',
-            'badge'    => $data['badge'] ?? 'On Deck',
-            'is_main'  => true,
-            'styles'   => $this->generateRandomStylesForCard($idx++, $totalPrograms),
-        ]];
-
-        foreach ($validUpcoming as $up) {
-            $upPath  = (string) ($up['image'] ?? '');
-            $upImg   = str_starts_with($upPath, 'http') ? $upPath : asset($upPath);
+        if ($programImage && ! str_contains((string) $programImage, 'lucille/')) {
+            $mainImg = str_starts_with((string) $programImage, 'http') ? (string) $programImage : asset((string) $programImage);
             $cards[] = [
-                'image'    => $upImg,
-                'title'    => $up['title'] ?? '',
-                'host'     => $up['host'] ?? '',
-                'schedule' => $up['time'] ?? $up['schedule'] ?? '',
-                'badge'    => 'Próximo',
-                'is_main'  => false,
-                'styles'   => $this->generateRandomStylesForCard($idx++, $totalPrograms),
+                'image'           => $mainImg,
+                'object_position' => '50% 15%',
+                'title'           => $data['title'] ?? 'PROGRAMACIÓN',
+                'subtitle'        => $data['host'] ?? '',
+                'schedule'        => $data['schedule'] ?? '',
+                'badge'           => $data['badge'] ?? 'En parrilla',
+                'url'             => $data['url'] ?? (! empty($data['slug']) ? route('programs.detail', $data['slug']) : route('programs')),
+                'external'        => false,
+                'action_label'    => 'Ver programa',
+                'is_main'         => true,
+                'tilt'            => $tilts[0],
             ];
         }
 
-        if (count($cards) < 1) {
+        foreach ($data['upcoming'] ?? [] as $up) {
+            if (count($cards) >= 4) {
+                break;
+            }
+            $upImg = $up['image'] ?? null;
+            if (! $upImg || str_contains((string) $upImg, 'lucille/')) {
+                continue;
+            }
+            $idx = count($cards);
+            $resolvedImg = str_starts_with((string) $upImg, 'http') ? (string) $upImg : asset((string) $upImg);
+            $cards[] = [
+                'image'           => $resolvedImg,
+                'object_position' => '50% 15%',
+                'title'           => $up['title'] ?? '',
+                'subtitle'        => $up['host'] ?? '',
+                'schedule'        => $up['time'] ?? $up['schedule'] ?? '',
+                'badge'           => $up['badge'] ?? 'Próximo',
+                'url'             => $up['url'] ?? (! empty($up['slug']) ? route('programs.detail', $up['slug']) : route('programs')),
+                'external'        => false,
+                'action_label'    => 'Ver programa',
+                'is_main'         => false,
+                'tilt'            => $tilts[$idx % count($tilts)],
+            ];
+        }
+
+        if ($cards === []) {
             return null;
         }
 
         return [
-            'type'     => 'scattered-grid',
-            'label'    => 'Programación de Hoy',
-            'programs' => $cards,
+            'type'  => 'group-cards',
+            'group' => 'programs',
+            'label' => 'Programas',
+            'cards' => $cards,
         ];
     }
 

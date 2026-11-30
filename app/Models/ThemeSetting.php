@@ -843,7 +843,10 @@ class ThemeSetting extends Model
 
         return array_map(function (array $slide): array {
             $image = $slide['image'] ?? '';
-            $slide['image'] = $this->resolveAsset($image, $image);
+            $slide['image'] = $image !== '' ? $this->resolveAsset($image, $image) : '';
+            if (! empty($slide['video_url'])) {
+                $slide['video_url'] = $this->resolveAsset($slide['video_url'], $slide['video_url']);
+            }
 
             return $slide;
         }, $slides);

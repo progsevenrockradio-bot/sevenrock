@@ -1,0 +1,250 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Models\ThemeSetting;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+class HeroSequenceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_hero_renders_exact_sequence_timings_torn_paper_cards_and_controls(): void
+    {
+        $slides = [
+            ['image' => 'assets/lucille/pedalboard-1511069_1920.jpg', 'role' => 'opening'],
+            ['image' => 'assets/lucille/man-597179_1920.jpg', 'role' => 'closing'],
+        ];
+
+        $autoSlides = [
+            [
+                'type' => 'group-cards',
+                'group' => 'programs',
+                'label' => 'Programas',
+                'cards' => [[
+                    'image' => 'https://example.com/prog.jpg',
+                    'object_position' => '50% 15%',
+                    'title' => 'ELY ROCK',
+                    'subtitle' => 'Ely',
+                    'schedule' => 'VIERNES · 20:00',
+                    'badge' => 'En vivo',
+                    'url' => 'https://example.com/programas/ely-rock',
+                    'external' => false,
+                    'action_label' => 'Ver programa',
+                    'is_main' => true,
+                    'tilt' => -2.4,
+                ]],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'news',
+                'label' => 'Noticias Rock',
+                'cards' => [[
+                    'image' => 'https://example.com/news.jpg',
+                    'object_position' => '50% 8%',
+                    'title' => 'Noticia de prueba',
+                    'subtitle' => '30 de noviembre',
+                    'schedule' => '',
+                    'badge' => 'Noticia',
+                    'url' => 'https://example.com/2026/11/30/noticia-prueba',
+                    'external' => false,
+                    'action_label' => 'Leer noticia',
+                    'is_main' => true,
+                    'tilt' => 1.8,
+                ]],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'ephemerides',
+                'label' => 'Efemérides del Rock',
+                'cards' => [[
+                    'image' => 'https://example.com/efem.jpg',
+                    'object_position' => '50% 8%',
+                    'title' => 'Efeméride de hoy',
+                    'subtitle' => '30 de noviembre',
+                    'schedule' => '',
+                    'badge' => 'Efeméride',
+                    'url' => 'https://example.com/2026/11/30/efemeride',
+                    'external' => false,
+                    'action_label' => 'Leer efeméride',
+                    'is_main' => true,
+                    'tilt' => -1.6,
+                ]],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'releases',
+                'label' => 'Nuevos Lanzamientos',
+                'cards' => [[
+                    'image' => 'https://example.com/rel.jpg',
+                    'object_position' => '50% 15%',
+                    'title' => 'Álbum Nuevo',
+                    'subtitle' => 'Banda X',
+                    'schedule' => '',
+                    'badge' => 'Lanzamiento',
+                    'url' => 'https://example.com/new-releases/album-nuevo',
+                    'external' => false,
+                    'action_label' => 'Ver lanzamiento',
+                    'is_main' => true,
+                    'tilt' => 2.2,
+                ]],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'videos',
+                'label' => 'Vídeos Destacados',
+                'cards' => [[
+                    'image' => 'https://example.com/vid.jpg',
+                    'object_position' => '50% 10%',
+                    'title' => 'Quiz Show — XONO',
+                    'subtitle' => '',
+                    'schedule' => '',
+                    'badge' => 'Nuevo vídeo',
+                    'url' => 'https://youtu.be/VGh41rlnN4o',
+                    'external' => true,
+                    'action_label' => 'Ver vídeo',
+                    'is_main' => true,
+                    'tilt' => -2.4,
+                ]],
+            ],
+        ];
+
+        $html = view('components.sections.hero-rocks', [
+            'slides' => $slides,
+            'autoSlides' => $autoSlides,
+            'interval' => 5000,
+            'transition' => 'slide',
+        ])->render();
+
+        // Exact 7 slides: opening (10000), 5 groups (5000), closing (10000)
+        $this->assertStringContainsString('[10000,5000,5000,5000,5000,5000,10000]', $html);
+        $this->assertStringContainsString('data-hero-role="opening"', $html);
+        $this->assertStringContainsString('data-hero-group="programs"', $html);
+        $this->assertStringContainsString('data-hero-group="news"', $html);
+        $this->assertStringContainsString('data-hero-group="ephemerides"', $html);
+        $this->assertStringContainsString('data-hero-group="releases"', $html);
+        $this->assertStringContainsString('data-hero-group="videos"', $html);
+        $this->assertStringContainsString('data-hero-role="closing"', $html);
+
+        // Actionable destinations and torn paper + focal preservation
+        $this->assertStringContainsString('aria-label="Ver programa: ELY ROCK"', $html);
+        $this->assertStringContainsString('aria-label="Leer noticia: Noticia de prueba"', $html);
+        $this->assertStringContainsString('aria-label="Leer efeméride: Efeméride de hoy"', $html);
+        $this->assertStringContainsString('aria-label="Ver lanzamiento: Álbum Nuevo"', $html);
+        $this->assertStringContainsString('aria-label="Ver vídeo: Quiz Show — XONO"', $html);
+        $this->assertStringContainsString('object-position: 50% 8%;', $html);
+        $this->assertStringContainsString('object-position: 50% 10%;', $html);
+        $this->assertStringContainsString('filter: url(#torn-paper);', $html);
+
+        // Controls & accessibility
+        $this->assertStringContainsString('aria-label="Diapositiva anterior"', $html);
+        $this->assertStringContainsString('aria-label="Siguiente diapositiva"', $html);
+        $this->assertStringContainsString(':inert="active !== 0"', $html);
+        $this->assertStringContainsString('prefers-reduced-motion: reduce', $html);
+    }
+
+    public function test_hero_omits_empty_intermediate_groups(): void
+    {
+        $slides = [
+            ['image' => 'assets/lucille/pedalboard-1511069_1920.jpg', 'role' => 'opening'],
+            ['image' => 'assets/lucille/man-597179_1920.jpg', 'role' => 'closing'],
+        ];
+
+        $autoSlides = [
+            [
+                'type' => 'group-cards',
+                'group' => 'ephemerides',
+                'label' => 'Efemérides del Rock',
+                'cards' => [],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'news',
+                'label' => 'Noticias Rock',
+                'cards' => [[
+                    'image' => 'https://example.com/news.jpg',
+                    'object_position' => '50% 8%',
+                    'title' => 'Noticia única',
+                    'subtitle' => '',
+                    'schedule' => '',
+                    'badge' => 'Noticia',
+                    'url' => 'https://example.com/news/1',
+                    'external' => false,
+                    'action_label' => 'Leer noticia',
+                    'is_main' => true,
+                    'tilt' => -2.0,
+                ]],
+            ],
+        ];
+
+        $html = view('components.sections.hero-rocks', [
+            'slides' => $slides,
+            'autoSlides' => $autoSlides,
+            'interval' => 5000,
+            'transition' => 'slide',
+        ])->render();
+
+        $this->assertStringContainsString('[10000,5000,10000]', $html);
+        $this->assertStringNotContainsString('data-hero-group="ephemerides"', $html);
+        $this->assertStringContainsString('data-hero-group="news"', $html);
+    }
+
+    public function test_theme_settings_saves_seasonal_hero_roles_and_interval(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+        $role = \Spatie\Permission\Models\Role::findOrCreate('Super Admin', 'web');
+        $admin->assignRole($role);
+        ThemeSetting::query()->create(ThemeSetting::defaults());
+
+        $this->actingAs($admin)
+            ->withSession(['auth.password_confirmed_at' => time()])
+            ->put(route('admin.settings.update'), [
+                'site_name' => 'Seven Rock Radio',
+                'brand_mark' => 'Seven Rock Radio',
+                'brand_mark_font' => 'Rock Salt',
+                'brand_display_mode' => 'both',
+                'logo_height' => 48,
+                'body_font' => 'Open Sans',
+                'heading_font' => 'Oswald',
+                'accent_color' => '#c32720',
+                'nav_color' => '#081a24',
+                'surface_color' => '#101012',
+                'body_color' => '#7b7b7b',
+                'heading_color' => '#dcdcdc',
+                'line_color' => '#757575',
+                'email_daily_posts_limit' => 5,
+                'email_daily_releases_limit' => 5,
+                'post_duplicate_similarity_threshold' => 0.85,
+                'hero_slides_interval' => 5,
+                'hero_slides_transition' => 'slide',
+                'hero_slides' => [
+                    [
+                        'image' => 'https://example.com/opening.jpg',
+                        'role' => 'opening',
+                        'media_type' => 'image',
+                        'duration_seconds' => 10,
+                    ],
+                    [
+                        'image' => 'https://example.com/closing-poster.jpg',
+                        'role' => 'closing',
+                        'media_type' => 'video',
+                        'video_url' => 'https://example.com/closing.mp4',
+                        'duration_seconds' => 12,
+                    ],
+                ],
+            ])
+            ->assertRedirect(route('admin.settings.edit'))
+            ->assertSessionHasNoErrors();
+
+        $fresh = ThemeSetting::current()->fresh();
+        $this->assertSame(5000, $fresh->hero_slides_interval);
+        $this->assertSame('opening', $fresh->hero_slides[0]['role']);
+        $this->assertSame('closing', $fresh->hero_slides[1]['role']);
+        $this->assertSame('video', $fresh->hero_slides[1]['media_type']);
+        $this->assertSame(12, $fresh->hero_slides[1]['duration_seconds']);
+    }
+}

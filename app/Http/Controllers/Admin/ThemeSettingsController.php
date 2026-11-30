@@ -86,6 +86,13 @@ class ThemeSettingsController extends Controller
             'hero_slide_primary' => ['nullable', 'image', 'max:6144'],
             'hero_slide_secondary' => ['nullable', 'image', 'max:6144'],
             'hero_slides' => ['nullable', 'array'],
+            'hero_slides.*.image' => ['nullable', 'string', 'max:2048'],
+            'hero_slides.*.role' => ['nullable', 'string', 'in:opening,closing,extra'],
+            'hero_slides.*.media_type' => ['nullable', 'string', 'in:image,video'],
+            'hero_slides.*.video_url' => ['nullable', 'string', 'max:2048'],
+            'hero_slides.*.action_url' => ['nullable', 'url', 'max:2048'],
+            'hero_slides.*.duration_seconds' => ['nullable', 'integer', 'min:2', 'max:60'],
+            'hero_slides.*.video_file' => ['nullable', 'file', 'mimetypes:video/mp4,video/webm', 'max:102400'],
             'home_album_cover' => ['nullable', 'image', 'max:6144'],
             'talents_banner' => ['nullable', 'image', 'max:6144'],
             'featured_album_slug' => ['nullable', 'string', 'max:255'],
@@ -348,22 +355,47 @@ class ThemeSettingsController extends Controller
 
         $settings->admin_texts = $this->decodeJsonSection($validated['admin_texts_json'] ?? '', 'admin_texts_json', $settings->adminTexts());
 
-        $settings->hero_slides_interval = ((int) ($validated['hero_slides_interval'] ?? 7)) * 1000;
-        $settings->hero_slides_transition = trim((string) ($validated['hero_slides_transition'] ?? 'fade')) ?: 'fade';
+        $settings->hero_slides_interval = ((int) ($validated['hero_slides_interval'] ?? 5)) * 1000;
+        $settings->hero_slides_transition = trim((string) ($validated['hero_slides_transition'] ?? 'slide')) ?: 'slide';
 
         $settings->save();
 
         $heroSlides = $validated['hero_slides'] ?? [];
         $slidesData = [];
         foreach ($heroSlides as $index => $slideData) {
-            $image = $slideData['image'] ?? '';
+            $image = trim((string) ($slideData['image'] ?? ''));
             $file = $request->file("hero_slides.{$index}.file");
             if ($file && $file->isValid()) {
                 $uploaded = app(FileUploadService::class)->upload($file, 'theme');
                 $image = $uploaded['url'] ?? ($uploaded['key'] ?? $image);
             }
-            if ($image) {
-                $slidesData[] = ['image' => $image];
+
+            $videoUrl = trim((string) ($slideData['video_url'] ?? ''));
+            $videoFile = $request->file("hero_slides.{$index}.video_file");
+            if ($videoFile && $videoFile->isValid()) {
+                $uploadedVideo = app(FileUploadService::class)->upload($videoFile, 'theme/videos');
+                $videoUrl = $uploadedVideo['url'] ?? ($uploadedVideo['key'] ?? $videoUrl);
+            }
+
+            $mediaType = ($slideData['media_type'] ?? 'image') === 'video' ? 'video' : 'image';
+            if ($image !== '' || ($mediaType === 'video' && $videoUrl !== '')) {
+                $entry = ['image' => $image];
+                if (! empty($slideData['role'])) {
+                    $entry['role'] = $slideData['role'];
+                }
+                if ($mediaType === 'video') {
+                    $entry['media_type'] = 'video';
+                }
+                if ($videoUrl !== '') {
+                    $entry['video_url'] = $videoUrl;
+                }
+                if (! empty($slideData['action_url'])) {
+                    $entry['action_url'] = trim((string) $slideData['action_url']);
+                }
+                if (! empty($slideData['duration_seconds'])) {
+                    $entry['duration_seconds'] = (int) $slideData['duration_seconds'];
+                }
+                $slidesData[] = $entry;
             }
         }
         $settings->hero_slides = ! empty($slidesData) ? $slidesData : null;

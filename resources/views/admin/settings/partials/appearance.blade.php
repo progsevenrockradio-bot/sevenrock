@@ -394,20 +394,49 @@
                     </button>
                 </div>
 
-                <div class="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                <div class="space-y-2.5 max-h-96 overflow-y-auto pr-1">
                     <template x-for="(slide, index) in slides" :key="index">
-                        <div class="flex flex-wrap sm:flex-nowrap items-center gap-3 rounded-lg border border-white/10 bg-[#101012] p-2.5">
-                            <span class="w-6 text-center font-mono text-xs font-semibold text-gray-400" x-text="'#' + (index + 1)"></span>
-                            <input type="file" :name="'hero_slides[' + index + '][file]'"
-                                   class="flex-1 text-xs text-gray-300 file:mr-2 file:rounded file:border file:border-white/10 file:bg-white/5 file:px-2.5 file:py-1 file:text-xs file:text-gray-200">
-                            <input type="hidden" :name="'hero_slides[' + index + '][image]'" :value="slide.image || ''">
-                            <template x-if="slide.image">
-                                <img :src="previewUrl(slide.image)" class="h-9 w-14 shrink-0 rounded border border-white/10 object-cover" alt="">
-                            </template>
-                            <button type="button" @click="removeSlide(index)" :disabled="slides.length <= 1"
-                                    class="inline-flex h-8 items-center rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 text-xs font-medium text-red-300 hover:bg-red-500/20 disabled:opacity-40">
-                                Quitar
-                            </button>
+                        <div class="space-y-2 rounded-lg border border-white/10 bg-[#101012] p-3">
+                            <div class="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                                <span class="w-6 text-center font-mono text-xs font-semibold text-gray-400" x-text="'#' + (index + 1)"></span>
+                                <select :name="'hero_slides[' + index + '][role]'" x-model="slide.role"
+                                        class="h-8 rounded border border-white/10 bg-[#151518] px-2 text-xs text-gray-200 focus:border-[#c32720] focus:outline-none">
+                                    <option value="">Según orden</option>
+                                    <option value="opening">Apertura navideña</option>
+                                    <option value="closing">Cierre navideño</option>
+                                    <option value="extra">Adicional</option>
+                                </select>
+                                <select :name="'hero_slides[' + index + '][media_type]'" x-model="slide.media_type"
+                                        class="h-8 rounded border border-white/10 bg-[#151518] px-2 text-xs text-gray-200 focus:border-[#c32720] focus:outline-none">
+                                    <option value="image">Imagen</option>
+                                    <option value="video">Vídeo</option>
+                                </select>
+                                <input type="number" min="2" max="60" :name="'hero_slides[' + index + '][duration_seconds]'" x-model="slide.duration_seconds"
+                                       placeholder="10s" title="Duración en segundos (por defecto 10s)"
+                                       class="h-8 w-16 rounded border border-white/10 bg-[#151518] px-2 text-xs text-gray-200 focus:border-[#c32720] focus:outline-none">
+                                <input type="file" :name="'hero_slides[' + index + '][file]'"
+                                       class="flex-1 text-xs text-gray-300 file:mr-2 file:rounded file:border file:border-white/10 file:bg-white/5 file:px-2.5 file:py-1 file:text-xs file:text-gray-200">
+                                <input type="hidden" :name="'hero_slides[' + index + '][image]'" :value="slide.image || ''">
+                                <template x-if="slide.image">
+                                    <img :src="previewUrl(slide.image)" class="h-9 w-14 shrink-0 rounded border border-white/10 object-cover" alt="">
+                                </template>
+                                <button type="button" @click="removeSlide(index)" :disabled="slides.length <= 1"
+                                        class="inline-flex h-8 items-center rounded-lg border border-red-500/25 bg-red-500/10 px-2.5 text-xs font-medium text-red-300 hover:bg-red-500/20 disabled:opacity-40">
+                                    Quitar
+                                </button>
+                            </div>
+                            <div class="grid gap-2 sm:grid-cols-2 pl-8">
+                                <input type="url" :name="'hero_slides[' + index + '][action_url]'" x-model="slide.action_url"
+                                       placeholder="Enlace opcional al pulsar (dejar vacío si es solo visual)"
+                                       class="h-8 rounded border border-white/10 bg-[#151518] px-2.5 text-xs text-gray-200 placeholder-gray-500 focus:border-[#c32720] focus:outline-none">
+                                <div x-show="slide.media_type === 'video'" class="flex items-center gap-2">
+                                    <input type="url" :name="'hero_slides[' + index + '][video_url]'" x-model="slide.video_url"
+                                           placeholder="URL MP4/WebM o YouTube (sin sonido automático)"
+                                           class="h-8 flex-1 rounded border border-white/10 bg-[#151518] px-2.5 text-xs text-gray-200 placeholder-gray-500 focus:border-[#c32720] focus:outline-none">
+                                    <input type="file" :name="'hero_slides[' + index + '][video_file]'" accept="video/mp4,video/webm"
+                                           class="w-36 text-[11px] text-gray-400">
+                                </div>
+                            </div>
                         </div>
                     </template>
                 </div>
@@ -415,15 +444,15 @@
                 <div class="grid gap-3 sm:grid-cols-2 border-t border-white/10 pt-3 mt-3">
                     <div class="flex items-center justify-between gap-3 rounded-lg border border-white/5 bg-[#101012] px-3 py-2">
                         <div>
-                            <label class="block text-xs font-medium text-[#dcdcdc]">Intervalo de transición</label>
-                            <span class="text-[10px] text-gray-400">Segundos entre diapositivas</span>
+                            <label class="block text-xs font-medium text-[#dcdcdc]">Intervalo de grupos intermedios</label>
+                            <span class="text-[10px] text-gray-400">Segundos por grupo (por defecto 5s; apertura/cierre 10s)</span>
                         </div>
                         <div class="flex items-center gap-2">
                             <input type="range" name="hero_slides_interval" min="2" max="30"
-                                   value="{{ old('hero_slides_interval', ($settings->hero_slides_interval ?? 7000) / 1000) }}"
+                                   value="{{ old('hero_slides_interval', ($settings->hero_slides_interval ?? 5000) / 1000) }}"
                                    class="lucille-range-slider w-24"
                                    oninput="this.nextElementSibling.textContent = this.value + 's'">
-                            <span class="w-8 text-right font-mono text-xs font-semibold text-[#dcdcdc]">{{ old('hero_slides_interval', ($settings->hero_slides_interval ?? 7000) / 1000) }}s</span>
+                            <span class="w-8 text-right font-mono text-xs font-semibold text-[#dcdcdc]">{{ old('hero_slides_interval', ($settings->hero_slides_interval ?? 5000) / 1000) }}s</span>
                         </div>
                     </div>
 

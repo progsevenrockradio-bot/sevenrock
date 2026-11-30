@@ -848,9 +848,13 @@ class ProgramScheduleService
             $badgeLabel = 'En emisión';
         }
 
+        $slug = $program->publicSlug();
+
         return [
             'label' => 'Próximo programa',
             'subtitle' => 'Avance editorial del siguiente bloque en parrilla',
+            'slug' => $slug,
+            'url' => route('programs.detail', $slug),
             'title' => mb_strtoupper($program->name ?: 'PROGRAMACIÓN'),
             'title_html' => formatear_titulo(mb_strtoupper($program->name ?: 'PROGRAMACIÓN')),
             'host' => $program->host ?: 'Seven Rock Radio',
@@ -875,6 +879,8 @@ class ProgramScheduleService
         return [
             'label' => 'Próximo programa',
             'subtitle' => 'Avance editorial del siguiente bloque en parrilla',
+            'slug' => null,
+            'url' => route('programs'),
             'title' => $title,
             'title_html' => formatear_titulo($title),
             'host' => $host,
