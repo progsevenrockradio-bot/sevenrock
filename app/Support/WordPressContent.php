@@ -185,7 +185,7 @@ final class WordPressContent
         if (preg_match('/<blockquote\b[^>]*>(.*?)<\/blockquote>/is', $html, $matches)) {
             return [
                 'type' => 'quote',
-                'value' => self::unwrapBlock($matches[1]),
+                'value' => self::decodeEditorPunctuation(self::unwrapBlock($matches[1])),
                 'cite' => self::extractBlockQuoteCite($html),
             ];
         }
@@ -194,14 +194,14 @@ final class WordPressContent
             return [
                 'type' => 'heading',
                 'level' => (string) $matches[1],
-                'value' => self::unwrapBlock($matches[2]),
+                'value' => self::decodeEditorPunctuation(self::unwrapBlock($matches[2])),
             ];
         }
 
         if (preg_match('/<p\b[^>]*>(.*?)<\/p>/is', $html, $matches)) {
             return [
                 'type' => 'paragraph',
-                'value' => self::unwrapBlock($matches[1]),
+                'value' => self::decodeEditorPunctuation(self::unwrapBlock($matches[1])),
             ];
         }
 
@@ -260,6 +260,19 @@ final class WordPressContent
         $html = preg_replace('/<!--\s*\/wp:[^>]*-->/i', '', $html) ?? $html;
 
         return trim($html);
+    }
+
+    /**
+     * Recover punctuation encoded by previous saves before the editor escapes
+     * text again. Never decode angle brackets into executable markup.
+     */
+    private static function decodeEditorPunctuation(string $text): string
+    {
+        return preg_replace_callback(
+            '/&(?:amp;)*(quot|apos|#0*34|#0*39|#x0*22|#x0*27);/i',
+            static fn (array $match): string => preg_match('/^(?:quot|#0*34|#x0*22)$/i', $match[1]) ? '"' : "'",
+            $text
+        ) ?? $text;
     }
 
     private static function unwrapBlock(string $html): string

@@ -51,6 +51,7 @@ class ManualPostCloudinaryAndOriginsTest extends TestCase
         ]);
 
         $post = Post::create([
+            'source_subject' => '[DV-1] Efeméride Rock 1975',
             'title'        => 'Efeméride Rock 1975',
             'slug'         => 'efemeride-rock-1975',
             'content'      => '<p>Texto editorial.</p>',

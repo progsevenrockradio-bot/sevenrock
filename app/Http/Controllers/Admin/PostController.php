@@ -257,7 +257,10 @@ class PostController extends Controller
         $evalPost->fill($proposedAttributes);
 
         $safetyValidator = app(\App\Services\EmailSafetyValidator::class);
-        $safetyReport = $safetyValidator->validatePost($evalPost, $targetEvalDate, ['require_cover_image' => true]);
+        $safetyReport = $safetyValidator->validatePost($evalPost, $targetEvalDate, [
+            'require_cover_image' => true,
+            'image_context' => \App\Models\AuthorizedImageOrigin::SCOPE_MANUAL_EDITORIAL,
+        ]);
 
         if (!$safetyReport['is_safe']) {
             $violations = implode('; ', $safetyReport['violations']);

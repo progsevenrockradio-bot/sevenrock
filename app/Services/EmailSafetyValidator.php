@@ -140,7 +140,9 @@ class EmailSafetyValidator
 
         // 4.1 Requisito estricto de portada utilizable si se exige en el contexto
         if (! empty($context['require_cover_image'])) {
-            $coverValidation = $this->validatePublishableCoverImage($post);
+            $coverValidation = $this->validatePublishableCoverImage($post, [
+                'context' => (string) ($context['image_context'] ?? 'default'),
+            ]);
             if (! $coverValidation['is_safe']) {
                 $violations[] = $coverValidation['violation'];
             }
