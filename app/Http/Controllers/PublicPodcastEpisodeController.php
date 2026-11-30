@@ -6,7 +6,9 @@ namespace App\Http\Controllers;
 
 use App\Models\MasterProgram;
 use App\Models\RadioProgram;
+use App\Services\PodcastMetricRecorder;
 use App\Support\PublicMediaUrl;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -22,7 +24,7 @@ class PublicPodcastEpisodeController extends Controller
         $master = $this->resolveMasterProgramBySlug($programSlug);
         $episode = $this->resolvePublishedEpisode($master, $episodeNumber);
 
-        $this->incrementPublicMetric($episode, 'views_count', 'last_viewed_at');
+        $this->metrics()->record($episode, PodcastMetricRecorder::METRIC_VIEW);
 
         $coverUrl = PublicMediaUrl::normalizePublicUrl(
             $episode->imagen_episodio ?: $episode->caratula_programa ?: $master->cover_url ?: asset('assets/lucille/logo.png')
@@ -108,7 +110,7 @@ class PublicPodcastEpisodeController extends Controller
         }
 
         // Registrar solicitud de descarga (sin afirmar descarga completada)
-        $this->incrementPublicMetric($episode, 'download_requests_count', 'last_download_requested_at');
+        $this->metrics()->record($episode, PodcastMetricRecorder::METRIC_DOWNLOAD_REQUEST);
 
         return redirect()->away($temporaryUrl);
     }
@@ -183,19 +185,35 @@ class PublicPodcastEpisodeController extends Controller
         return str_ends_with(strtolower($clean), '.mp3') ? $clean : ($clean . '.mp3');
     }
 
-    private function incrementPublicMetric(RadioProgram $episode, string $counterKey, string $timestampKey): void
+    /**
+     * Registra una reproducción iniciada (no equivale a escucha completa).
+     * Una sola vez por episodio y sesión cada 30 minutos para evitar duplicados por pausas,
+     * reanudaciones o reinicializaciones del reproductor. Sin datos personales.
+     */
+    public function recordPlay(Request $request, string $programSlug, int $episodeNumber): JsonResponse
     {
-        try {
-            $metadata = is_array($episode->delivery_metadata) ? $episode->delivery_metadata : [];
-            $metrics = is_array($metadata['public_metrics'] ?? null) ? $metadata['public_metrics'] : [];
-            $metrics[$counterKey] = ((int) ($metrics[$counterKey] ?? 0)) + 1;
-            $metrics[$timestampKey] = now()->toIso8601String();
-            $metadata['public_metrics'] = $metrics;
+        $master = $this->resolveMasterProgramBySlug($programSlug);
+        $episode = $this->resolvePublishedEpisode($master, $episodeNumber);
 
-            $episode->forceFill(['delivery_metadata' => $metadata])->saveQuietly();
-        } catch (Throwable) {
-            // La métrica nunca debe interrumpir la visualización ni la descarga pública
+        if ($this->resolveApprovedAudioPlaybackUrl($episode) === '') {
+            return response()->json(['recorded' => false], 422);
         }
+
+        $sessionKey = 'podcast_play_recorded.' . (int) $episode->id;
+        $lastRecordedAt = (int) $request->session()->get($sessionKey, 0);
+        if ($lastRecordedAt > 0 && (time() - $lastRecordedAt) < 1800) {
+            return response()->json(['recorded' => false, 'reason' => 'duplicate']);
+        }
+
+        $request->session()->put($sessionKey, time());
+        $this->metrics()->record($episode, PodcastMetricRecorder::METRIC_PLAY);
+
+        return response()->json(['recorded' => true]);
+    }
+
+    private function metrics(): PodcastMetricRecorder
+    {
+        return app(PodcastMetricRecorder::class);
     }
 
     private function resolveMasterProgramBySlug(string $slug): MasterProgram

@@ -127,7 +127,7 @@
                             <div class="border border-[#2b2b2b] bg-[#0c0c0e] p-5 rounded">
                                 <p class="mb-3 text-[11px] uppercase tracking-[.18em] text-[#9a9a9a]">Escuchar episodio</p>
                                 <audio controls class="w-full" preload="metadata"
-                                    onplay="if (window.SevenRockAnalytics) window.SevenRockAnalytics.track('podcast_play', { episode_id: '{{ $episode->id }}', program_slug: '{{ $master->publicSlug() }}' });"
+                                    onplay="if (window.srRecordPodcastPlay) window.srRecordPodcastPlay();"
                                     onseeked="if (window.SevenRockAnalytics) window.SevenRockAnalytics.track('podcast_seek', { episode_id: '{{ $episode->id }}', seek_position_seconds: Math.round(this.currentTime) });"
                                 >
                                     <source src="{{ $audioPlaybackUrl }}" type="audio/mpeg">
@@ -198,6 +198,33 @@
     </section>
 
     <script>
+        // Registro agregado de reproducción iniciada: una vez por carga de página (pausas, reanudaciones o reinicios no duplican eventos)
+        window.srRecordPodcastPlay = (function () {
+            let sent = false;
+            return function () {
+                if (sent) return;
+                sent = true;
+                if (window.SevenRockAnalytics) {
+                    window.SevenRockAnalytics.track('podcast_play', {
+                        episode_id: '{{ $episode->id }}',
+                        program_slug: '{{ $master->publicSlug() }}'
+                    });
+                }
+                try {
+                    fetch(@json(route('public.podcasts.play', ['programSlug' => $master->publicSlug(), 'episodeNumber' => (int) $episode->numero_episodio])), {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        keepalive: true,
+                        headers: {
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': @json(csrf_token()),
+                            'X-Requested-With': 'XMLHttpRequest'
+                        }
+                    }).catch(function () {});
+                } catch (e) {}
+            };
+        })();
+
         document.addEventListener('DOMContentLoaded', function () {
             if (window.SevenRockAnalytics) {
                 window.SevenRockAnalytics.track('podcast_episode_view', {

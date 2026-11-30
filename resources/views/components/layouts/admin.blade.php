@@ -819,6 +819,7 @@
                 // Programación
                 { name: 'Programas de radio', url: '{{ route("admin.master-programs.index") }}', category: 'Programación' },
                 { name: 'Emisiones y podcasts', url: '{{ route("admin.podcast-uploads.index") }}', category: 'Programación' },
+                { name: 'Estadísticas de podcasts', url: '{{ route("admin.podcast-uploads.statistics") }}', category: 'Programación' },
                 { name: 'Invitaciones y accesos a programas', url: '{{ route("admin.programs.index") }}', category: 'Programación' },
 
                 // Bandas y comunidad

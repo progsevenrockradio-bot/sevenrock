@@ -143,6 +143,7 @@ Route::get('/sitemap.xml', [\App\Http\Controllers\SitemapController::class, 'xml
 // ── Ficha pública de episodio y descarga autorizada ──────────────────────────
 Route::get('/podcasts/{programSlug}/{episodeNumber}', [\App\Http\Controllers\PublicPodcastEpisodeController::class, 'show'])->name('public.podcasts.episode');
 Route::get('/podcasts/{programSlug}/{episodeNumber}/descargar', [\App\Http\Controllers\PublicPodcastEpisodeController::class, 'download'])->name('public.podcasts.download');
+Route::post('/podcasts/{programSlug}/{episodeNumber}/reproduccion', [\App\Http\Controllers\PublicPodcastEpisodeController::class, 'recordPlay'])->middleware('throttle:30,1')->whereNumber('episodeNumber')->name('public.podcasts.play');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PWA — Progressive Web App (experiencia móvil /app)
@@ -424,6 +425,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::get('/manual/pdf', 'manualPdf')->name('manual.pdf');
         Route::get('/publicados', 'published')->name('published');
         Route::get('/publicados/imprimir', 'publishedPrint')->name('published.print');
+        Route::get('/estadisticas', [\App\Http\Controllers\Admin\PodcastStatisticsController::class, 'index'])->name('statistics');
         Route::get('/entregas-y-emisiones', [AdminPodcastDeliveryReportController::class, 'index'])->name('deliveries.index');
         Route::get('/entregas-y-emisiones/imprimir', [AdminPodcastDeliveryReportController::class, 'print'])->name('deliveries.print');
         Route::post('/conductor-portal/toggle', 'toggleConductorPortal')->name('conductor-portal.toggle');
