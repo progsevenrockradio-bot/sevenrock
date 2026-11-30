@@ -130,8 +130,62 @@
             <p><strong class="text-gray-200">Visita:</strong> cada apertura de la ficha pública del episodio. No equivale a una persona única.</p>
             <p><strong class="text-gray-200">Reproducción:</strong> reproducción iniciada en la ficha (una por sesión cada 30 minutos; pausas y reanudaciones no cuentan). No significa escucha completa.</p>
             <p><strong class="text-gray-200">Solicitud de descarga:</strong> clic en «Descargar MP3» con enlace generado. No confirma que la descarga terminara. Solo existe en episodios con descarga pública habilitada.</p>
+            <p><strong class="text-gray-200">Acceso en Archive.org:</strong> interacción registrada con la colección del programa en Archive.org (reproducción o descarga de cualquier episodio), con un máximo de un acceso por IP al día. Es un total por programa, no por episodio individual.</p>
             <p>Solo se cuentan episodios aprobados y publicados (actualmente {{ $publicEpisodesCount }} en esta selección). No se guardan IP, usuarios ni datos personales.</p>
         </section>
+
+        {{-- Interés en Archive.org (por programa) --}}
+        @if ($archiveStats->isNotEmpty())
+            <section class="rounded-2xl border border-white/5 bg-[#101012] shadow-xl overflow-hidden">
+                <div class="p-5 pb-3">
+                    <h2 class="text-sm font-semibold text-white">Interés en Archive.org <span class="text-gray-400 font-normal">(por programa)</span></h2>
+                    <p class="mt-1 max-w-4xl text-xs text-gray-400">
+                        Accesos registrados en Archive.org para la colección completa de cada programa (todos los episodios).
+                        Un acceso se cuenta cuando un oyente reproduce o descarga cualquier archivo del programa, con un máximo de uno por IP al día.
+                        Este dato es independiente de las visitas y reproducciones en la web de Seven Rock Radio.
+                    </p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-white/10 text-left text-sm">
+                        <thead class="bg-white/[0.02] text-xs font-semibold text-zinc-400">
+                            <tr>
+                                <th class="px-4 py-3">Programa</th>
+                                <th class="px-4 py-3 text-right">Accesos en Archive.org</th>
+                                <th class="px-4 py-3 text-right">Última sincronización</th>
+                                <th class="px-4 py-3 text-right">Colección</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-white/5">
+                            @foreach ($archiveStats as $archive)
+                                @php
+                                    $hasData = $archive->stats_updated_at !== null || ($archive->vistas_archive ?? 0) > 0;
+                                @endphp
+                                <tr class="align-middle transition hover:bg-white/[0.02]">
+                                    <td class="px-4 py-3 text-xs text-zinc-200">{{ $archive->nombre }}</td>
+                                    <td class="px-4 py-3 text-right text-xs {{ $hasData ? 'text-zinc-100' : 'text-zinc-500' }}">
+                                        @if ($hasData)
+                                            {{ number_format((int) $archive->vistas_archive, 0, ',', '.') }}
+                                        @else
+                                            Sin datos
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-3 text-right text-xs text-zinc-400">
+                                        @if ($archive->stats_updated_at)
+                                            {{ $archive->stats_updated_at->format('d/m/Y H:i') }}
+                                        @else
+                                            <span class="text-zinc-500">—</span>
+                                        @endif
+                                    </td>
+                                    <td class="px-4 py-3 text-right text-xs">
+                                        <a href="https://archive.org/details/{{ $archive->archive_identifier }}" target="_blank" rel="noopener" class="text-[#c32720] hover:underline">Ver en Archive.org</a>
+                                    </td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        @endif
 
         {{-- Tabla por episodio --}}
         <section class="rounded-2xl border border-white/5 bg-[#101012] shadow-xl overflow-hidden">

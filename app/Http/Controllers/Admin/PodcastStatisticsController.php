@@ -160,10 +160,23 @@ class PodcastStatisticsController extends Controller
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
+        // Archive.org collection-level stats (cached in master_programs, no external API calls)
+        $archiveQuery = MasterProgram::query()
+            ->whereNotNull('archive_identifier')
+            ->where('archive_identifier', '!=', '')
+            ->where('activo', true);
+        if ($programId > 0) {
+            $archiveQuery->where('id', $programId);
+        }
+        $archiveStats = $archiveQuery
+            ->orderByDesc('vistas_archive')
+            ->get(['id', 'nombre', 'archive_identifier', 'vistas_archive', 'stats_updated_at']);
+
         return view('admin.podcast-uploads.statistics', [
             'rows' => $paginator,
             'totals' => $totals,
             'programs' => MasterProgram::query()->orderBy('nombre')->get(['id', 'nombre']),
+            'archiveStats' => $archiveStats,
             'filters' => [
                 'master_program_id' => $programId > 0 ? $programId : null,
                 'from' => $from->toDateString(),

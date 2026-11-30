@@ -154,6 +154,89 @@ class PodcastStatisticsTest extends TestCase
             });
     }
 
+    public function test_archive_org_collection_stats_shown_per_program_not_per_episode(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $programWithStats = $this->createProgram('Tardes Literarias');
+        $programWithStats->update([
+            'archive_identifier' => 'tardes-literarias-test',
+            'vistas_archive' => 2510,
+            'stats_updated_at' => '2026-11-30 15:08:00',
+        ]);
+
+        $programNoStats = $this->createProgram('Rebobinado');
+        $programNoStats->update([
+            'archive_identifier' => 'rebobinado-test',
+            'vistas_archive' => 0,
+            'stats_updated_at' => null,
+        ]);
+
+        $programNoIdentifier = $this->createProgram('Programa Sin Archive');
+        // No archive_identifier set — should NOT appear in archive section
+
+        // Create episodes so the page loads data
+        $this->createEpisode($programWithStats, [
+            'numero_episodio' => 1,
+            'delivery_metadata' => ['r2_verified' => true, 'public_metrics' => ['views_count' => 10]],
+        ]);
+
+        $response = $this->actingAs($admin)->get(route('admin.podcast-uploads.statistics', [
+            'show_all' => 1,
+        ]));
+
+        $response->assertOk()
+            // Archive.org section header
+            ->assertSee('Interés en Archive.org')
+            ->assertSee('Accesos en Archive.org')
+            // Program with data shows the count
+            ->assertSee('Tardes Literarias')
+            ->assertSee('2.510')  // number_format with dots
+            ->assertSee('30/11/2026 15:08')
+            ->assertSee('https://archive.org/details/tardes-literarias-test')
+            // Program without data shows "Sin datos"
+            ->assertSee('Rebobinado')
+            ->assertSee('Sin datos')
+            // Program without archive_identifier should NOT be in the archive section
+            ->assertViewHas('archiveStats', function ($stats) use ($programNoIdentifier): bool {
+                // Confirm it only contains programs with archive_identifier
+                return $stats->where('id', $programNoIdentifier->id)->isEmpty();
+            })
+            // Archive data must NOT appear in per-episode table rows
+            ->assertDontSee('tardes-literarias-test</td>');
+    }
+
+    public function test_archive_org_stats_filtered_by_program(): void
+    {
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        $progA = $this->createProgram('Programa Alpha Archive');
+        $progA->update([
+            'archive_identifier' => 'alpha-archive',
+            'vistas_archive' => 500,
+            'stats_updated_at' => now(),
+        ]);
+
+        $progB = $this->createProgram('Programa Beta Archive');
+        $progB->update([
+            'archive_identifier' => 'beta-archive',
+            'vistas_archive' => 300,
+            'stats_updated_at' => now(),
+        ]);
+
+        // Filter by program A
+        $response = $this->actingAs($admin)->get(route('admin.podcast-uploads.statistics', [
+            'master_program_id' => $progA->id,
+            'show_all' => 1,
+        ]));
+
+        $response->assertOk()
+            ->assertViewHas('archiveStats', function ($stats) use ($progA, $progB): bool {
+                return $stats->where('id', $progA->id)->isNotEmpty()
+                    && $stats->where('id', $progB->id)->isEmpty();
+            });
+    }
+
     public function test_program_filter_date_range_and_sorting_work_accurately(): void
     {
         $admin = User::factory()->create(['is_admin' => true]);
