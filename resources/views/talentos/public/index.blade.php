@@ -145,12 +145,12 @@
 
                     @if ($isWide)
                         {{-- Tarjeta Ancha (2 Columnas en tablet/desktop) --}}
-                        <div class="col-span-1 md:col-span-2 group relative border border-white/10 {{ $theme['hover'] }} bg-[#141417] rounded-sm p-5 md:p-6 transition-all duration-200 flex flex-col md:flex-row gap-5 justify-between overflow-hidden shadow-sm">
+                        <div class="sevenrock-card-motion col-span-1 md:col-span-2 group relative border border-white/10 {{ $theme['hover'] }} bg-[#141417] rounded-sm p-5 md:p-6 transition-all duration-200 flex flex-col md:flex-row gap-5 justify-between overflow-hidden shadow-sm">
                             {{-- Portada Grande y Badges --}}
                             <div class="flex flex-row md:flex-col items-center md:items-start gap-4 shrink-0">
-                                <div class="h-28 w-28 md:h-32 md:w-32 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#101012] relative">
+                                <div class="sevenrock-card-motion-frame h-28 w-28 md:h-32 md:w-32 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#101012] relative">
                                     @if ($talent->logoUrl())
-                                        <img src="{{ $talent->logoUrl() }}" alt="{{ $talent->band_name }}" class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" width="128" height="128">
+                                        <img src="{{ $talent->logoUrl() }}" alt="{{ $talent->band_name }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy" width="128" height="128">
                                     @else
                                         <div class="flex h-full w-full items-center justify-center bg-[#101012] text-[#555] group-hover:text-[var(--lucille-accent)] transition-colors duration-300">
                                             <svg class="h-10 w-10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">
@@ -258,11 +258,11 @@
                         </div>
                     @else
                         {{-- Tarjeta Estándar (1 Columna) --}}
-                        <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}" class="col-span-1 group relative border border-white/10 {{ $theme['hover'] }} bg-[#141417] rounded-sm p-5 transition-all duration-200 flex flex-col justify-between min-h-[240px] shadow-sm">
+                        <a href="{{ route('talents.show', ['bandName' => $talent->band_name]) }}" class="sevenrock-card-motion col-span-1 group relative border border-white/10 {{ $theme['hover'] }} bg-[#141417] rounded-sm p-5 transition-all duration-200 flex flex-col justify-between min-h-[240px] shadow-sm">
                             <div class="flex items-start gap-4">
-                                <div class="h-20 w-20 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#101012] relative">
+                                <div class="sevenrock-card-motion-frame h-20 w-20 shrink-0 overflow-hidden rounded-sm border border-white/10 bg-[#101012] relative">
                                     @if ($talent->logoUrl())
-                                        <img src="{{ $talent->logoUrl() }}" alt="{{ $talent->band_name }}" class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" loading="lazy" width="80" height="80">
+                                        <img src="{{ $talent->logoUrl() }}" alt="{{ $talent->band_name }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy" width="80" height="80">
                                     @else
                                         <div class="flex h-full w-full items-center justify-center bg-[#101012] text-[#555] group-hover:text-[var(--lucille-accent)] transition-colors duration-300">
                                             <svg class="h-8 w-8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2">

@@ -32,15 +32,15 @@
                         @php
                             $cleanExcerpt = $post->clean_excerpt;
                         @endphp
-                        <div class="lucille-flat-surface p-4 flex flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group relative cursor-pointer">
+                        <div class="sevenrock-card-motion lucille-flat-surface p-4 flex flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group relative cursor-pointer">
                             <a href="{{ route('posts.single', ['year' => $post->published_at->format('Y'), 'month' => $post->published_at->format('m'), 'day' => $post->published_at->format('d'), 'slug' => $post->slug]) }}" class="absolute inset-0 z-30" aria-label="Leer más sobre {{ $post->title }}"></a>
                             <div>
-                                <div class="relative aspect-[4/3] overflow-hidden bg-lucille-surface border border-lucille-line/20">
+                                <div class="sevenrock-card-motion-frame relative aspect-[4/3] overflow-hidden bg-lucille-surface border border-lucille-line/20">
                                     @if ($post->featured_image_url)
                                         <img src="{{ $post->featured_image_url }}"
                                              alt="{{ $post->image_alt ?: $post->title }}"
                                              onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
-                                             class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                             class="sevenrock-card-motion-media h-full w-full object-cover"
                                              style="object-position: {{ $post->featuredImageObjectPosition() }};"
                                              loading="lazy" decoding="async">
                                         <div class="hidden h-full w-full flex-col items-center justify-center p-4 bg-lucille-surface text-center border border-lucille-line/20">
@@ -438,16 +438,16 @@
                                 || ($release->released_at && $effectivePublishedAt && $release->released_at->toDateString() !== $effectivePublishedAt->toDateString())
                             );
                         @endphp
-                        <article class="lucille-flat-surface p-4 flex h-full min-w-0 flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group">
+                        <article class="sevenrock-card-motion lucille-flat-surface p-4 flex h-full min-w-0 flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group">
                             <div class="min-w-0">
                                 {{-- Portada con enlace a la ficha y respaldo explícito (sin portada vs. imagen rota) --}}
-                                <a href="{{ $releaseUrl }}" class="block relative aspect-square overflow-hidden bg-[#121215] border border-white/10" aria-label="Ver ficha de {{ $release->title }} de {{ $release->artist_name }}">
+                                <a href="{{ $releaseUrl }}" class="sevenrock-card-motion-frame block relative aspect-square overflow-hidden bg-[#121215] border border-white/10" aria-label="Ver ficha de {{ $release->title }} de {{ $release->artist_name }}">
                                     @if ($hasCover && $coverUrl)
                                         <img src="{{ $coverUrl }}"
                                              alt="Portada de {{ $release->title }} — {{ $release->artist_name }}"
                                              width="400" height="400"
                                              onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden'); this.nextElementSibling.classList.add('flex');"
-                                             class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                                             class="sevenrock-card-motion-media h-full w-full object-cover"
                                              loading="lazy" decoding="async">
                                         <div class="hidden h-full w-full flex-col items-center justify-center p-4 bg-[#121215] text-center">
                                             <span class="text-[9px] font-semibold uppercase tracking-[.22em] text-amber-400">Imagen no disponible</span>

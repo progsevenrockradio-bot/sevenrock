@@ -25,14 +25,14 @@
                         $category = data_get($post, 'categories.0', 'Blog');
                         $excerpt = data_get($post, 'excerpt');
                     @endphp
-                    <article class="lucille-masonry-card group relative overflow-hidden bg-[#1d1d1d] {{ $span }}">
+                    <article class="sevenrock-card-motion lucille-masonry-card group relative overflow-hidden bg-[#1d1d1d] {{ $span }}">
                         @if ($image)
                             <img
                                 src="{{ str_starts_with($image, 'http') ? $image : asset($image) }}"
                                 alt="{{ data_get($post, 'image_alt') ?: $title }}"
                                 width="1200"
                                 height="800"
-                                class="lucille-card-bg absolute inset-0 aspect-[3/2] h-full w-full object-cover opacity-55 transition duration-500 ease-out"
+                                class="sevenrock-card-motion-media lucille-card-bg absolute inset-0 aspect-[3/2] h-full w-full object-cover opacity-55"
                                 style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
                                 loading="lazy"
                                 decoding="async"

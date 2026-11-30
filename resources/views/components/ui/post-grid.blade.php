@@ -16,15 +16,15 @@
                 : null;
             $cleanExcerpt = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 160);
         @endphp
-        <article class="group flex h-full min-w-0 flex-col overflow-hidden border border-lucille-line/30 bg-[#121215] transition-colors duration-200 hover:border-lucille-accent/50">
+        <article class="sevenrock-card-motion group flex h-full min-w-0 flex-col overflow-hidden border border-lucille-line/30 bg-[#121215] transition-colors duration-200 hover:border-lucille-accent/50">
             {{-- Cabecera visual con alto contraste y respaldo explícito --}}
-            <a href="{{ $url }}" class="relative block aspect-[16/10] w-full overflow-hidden bg-[#0e0e11]" aria-label="Leer artículo: {{ $title }}">
+            <a href="{{ $url }}" class="sevenrock-card-motion-frame relative block aspect-[16/10] w-full overflow-hidden bg-[#0e0e11]" aria-label="Leer artículo: {{ $title }}">
                 @if ($hasImage && $imageUrl)
                     <img
                         src="{{ $imageUrl }}"
                         alt="{{ $imageAlt }}"
                         onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden'); this.nextElementSibling.classList.add('flex');"
-                        class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        class="sevenrock-card-motion-media h-full w-full object-cover"
                         style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
                         loading="lazy"
                         decoding="async"

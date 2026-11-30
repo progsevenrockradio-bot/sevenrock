@@ -19,11 +19,11 @@
             @else
                 <div class="grid gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     @foreach($newReleases as $release)
-                        <div class="border border-[#2b2b2b] bg-[rgba(16,16,18,.8)] p-4 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:border-[#c32720]/40 group rounded-[12px] shadow-lg">
+                        <div class="sevenrock-card-motion border border-[#2b2b2b] bg-[rgba(16,16,18,.8)] p-4 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:border-[#c32720]/40 group rounded-[12px] shadow-lg">
                             <div>
                                 <!-- Portada -->
-                                <div class="relative aspect-square overflow-hidden border border-[#2b2b2b] bg-[#111] rounded-[8px]">
-                                    <img src="{{ $release->cover_image_url }}" alt="{{ $release->title }}" class="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" loading="lazy">
+                                <div class="sevenrock-card-motion-frame relative aspect-square overflow-hidden border border-[#2b2b2b] bg-[#111] rounded-[8px]">
+                                    <img src="{{ $release->cover_image_url }}" alt="{{ $release->title }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy">
                                     @if($release->youtube_url)
                                         <a href="{{ $release->youtube_url }}" target="_blank" rel="noreferrer" class="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-[8px]">
                                             <svg class="h-12 w-12 text-[#c32720] hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
