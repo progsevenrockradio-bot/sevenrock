@@ -28,4 +28,17 @@ class YouTubeUrl
 
         return null;
     }
+
+    public static function thumbnailUrl(?string $url, string $quality = 'hqdefault'): ?string
+    {
+        $id = self::videoId($url);
+        if ($id === null) {
+            return null;
+        }
+
+        $allowed = ['default', 'mqdefault', 'hqdefault', 'sddefault', 'maxresdefault'];
+        $variant = in_array($quality, $allowed, true) ? $quality : 'hqdefault';
+
+        return "https://i.ytimg.com/vi/{$id}/{$variant}.jpg";
+    }
 }

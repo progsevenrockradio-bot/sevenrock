@@ -49,8 +49,15 @@ class VideoController extends Controller
     {
         $data = $this->validated($request, $video->id);
         $data['slug'] = $data['slug'] ?: Str::slug($data['title']);
+        $previousImage = (string) ($video->image ?? '');
         $data['image'] = $this->resolveImage($request, $video->image, $data['image'] ?? null, 'catalog/videos');
         $data['is_manual'] = true;
+
+        if ($request->hasFile('image_file') || trim((string) $data['image']) !== trim($previousImage)) {
+            $data['image_focal_mode'] = 'auto';
+            $data['image_focal_x'] = null;
+            $data['image_focal_y'] = null;
+        }
 
         $video->update($data);
 
@@ -84,12 +91,28 @@ class VideoController extends Controller
             ],
             'image' => ['nullable', 'string', 'max:2048', 'required_without:image_file'],
             'image_file' => ['nullable', 'image', 'max:6144'],
+            'image_focal_mode' => ['nullable', 'string', Rule::in(['auto', 'manual'])],
+            'image_focal_x' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'image_focal_y' => ['nullable', 'integer', 'min:0', 'max:100'],
             'youtube_url' => ['nullable', 'url', 'max:2048'],
             'summary' => ['nullable', 'string'],
             'is_featured' => ['nullable', 'boolean'],
         ]), function (array &$validated): void {
             unset($validated['image_file']);
             $validated['is_featured'] = (bool) ($validated['is_featured'] ?? false);
+            $focalMode = ($validated['image_focal_mode'] ?? 'auto') === 'manual' ? 'manual' : 'auto';
+            $validated['image_focal_mode'] = $focalMode;
+            if ($focalMode === 'manual') {
+                $validated['image_focal_x'] = isset($validated['image_focal_x']) && $validated['image_focal_x'] !== ''
+                    ? max(0, min(100, (int) $validated['image_focal_x']))
+                    : 50;
+                $validated['image_focal_y'] = isset($validated['image_focal_y']) && $validated['image_focal_y'] !== ''
+                    ? max(0, min(100, (int) $validated['image_focal_y']))
+                    : 10;
+            } else {
+                $validated['image_focal_x'] = null;
+                $validated['image_focal_y'] = null;
+            }
         });
     }
 

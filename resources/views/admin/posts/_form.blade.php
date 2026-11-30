@@ -320,7 +320,7 @@
             @php
                 $initialFocalMode = old('image_focal_mode', $post->image_focal_mode ?: 'auto') === 'manual' ? 'manual' : 'auto';
                 $initialFocalX = (int) old('image_focal_x', $post->image_focal_x ?? 50);
-                $initialFocalY = (int) old('image_focal_y', $post->image_focal_y ?? 22);
+                $initialFocalY = (int) old('image_focal_y', $post->image_focal_y ?? 8);
                 $initialPreviewUrl = $post->featured_image_url ?: '';
             @endphp
 

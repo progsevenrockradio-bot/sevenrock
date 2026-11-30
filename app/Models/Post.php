@@ -18,7 +18,7 @@ class Post extends Model
     use Auditable;
     use \Illuminate\Database\Eloquent\SoftDeletes;
 
-    public const DEFAULT_CARD_OBJECT_POSITION = '50% 22%';
+    public const DEFAULT_CARD_OBJECT_POSITION = '50% 8%';
 
     protected static function booted(): void
     {

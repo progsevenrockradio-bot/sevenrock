@@ -1931,7 +1931,8 @@
         transition: background-color .3s ease;
     }
 
-    .lucille-video-card:hover .lucille-video-thumb::after {
+    .lucille-video-card:hover .lucille-video-thumb::after,
+    .lucille-video-card:focus-visible .lucille-video-thumb::after {
         background: rgba(21, 21, 21, .08);
     }
 
@@ -1945,7 +1946,8 @@
         transition: border-color .3s ease, background-color .3s ease, color .3s ease, transform .3s ease;
     }
 
-    .lucille-video-card:hover .lucille-video-play {
+    .lucille-video-card:hover .lucille-video-play,
+    .lucille-video-card:focus-visible .lucille-video-play {
         border-color: var(--color-lucille-accent);
         background: var(--color-lucille-accent);
         transform: scale(1.04);

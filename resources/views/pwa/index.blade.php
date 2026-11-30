@@ -76,6 +76,7 @@
                         <img src="{{ $post->featured_image_url }}"
                              alt="{{ $post->title }}"
                              class="w-full h-full object-cover"
+                             style="object-position: {{ $post->featuredImageObjectPosition() }};"
                              loading="lazy">
                     @else
                         <div class="w-full h-full flex items-center justify-center bg-[#0a0a0b]">
