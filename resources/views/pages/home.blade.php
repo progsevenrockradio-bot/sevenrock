@@ -31,12 +31,17 @@
                     @foreach($noticiasRock as $post)
                         @php
                             $cleanExcerpt = $post->clean_excerpt;
+                            $extendedNewsExcerpt = \App\Models\Post::sanitizeExcerpt($post->excerpt, null, 240);
                         @endphp
                         <div class="sevenrock-card-motion lucille-flat-surface p-4 flex flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group relative cursor-pointer">
                             <a href="{{ route('posts.single', ['year' => $post->published_at->format('Y'), 'month' => $post->published_at->format('m'), 'day' => $post->published_at->format('d'), 'slug' => $post->slug]) }}" class="absolute inset-0 z-30" aria-label="Leer más sobre {{ $post->title }}"></a>
                             <div>
                                 <div class="sevenrock-card-motion-frame relative aspect-[4/3] overflow-hidden bg-lucille-surface border border-lucille-line/20">
                                     @if ($post->featured_image_url)
+                                        <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                            <span class="sevenrock-card-motion-reveal-label">{{ $post->published_at?->locale('es')->translatedFormat('d M, Y') ?: 'Noticias Rock' }}</span>
+                                            <p class="sevenrock-card-motion-reveal-text">{{ $extendedNewsExcerpt !== '' ? $extendedNewsExcerpt : $post->title }}</p>
+                                        </div>
                                         <img src="{{ $post->featured_image_url }}"
                                              alt="{{ $post->image_alt ?: $post->title }}"
                                              onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
@@ -426,6 +431,7 @@
                         @php
                             $releaseUrl = route('new-releases.single', $release->slug);
                             $cleanRelDesc = \App\Models\Post::sanitizeExcerpt($release->description, null, 150);
+                            $extendedRelDesc = \App\Models\Post::sanitizeExcerpt($release->description, null, 240);
                             $hasCover = filled($release->cover_image);
                             $coverUrl = $hasCover ? \App\Support\PublicMediaUrl::normalizePublicUrl($release->cover_image) : null;
                             $isFutureMusicalRelease = $release->released_at !== null && $release->released_at->isFuture();
@@ -443,6 +449,10 @@
                                 {{-- Portada con enlace a la ficha y respaldo explícito (sin portada vs. imagen rota) --}}
                                 <a href="{{ $releaseUrl }}" class="sevenrock-card-motion-frame block relative aspect-square overflow-hidden bg-[#121215] border border-white/10" aria-label="Ver ficha de {{ $release->title }} de {{ $release->artist_name }}">
                                     @if ($hasCover && $coverUrl)
+                                        <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                            <span class="sevenrock-card-motion-reveal-label">{{ $release->artist_name }}</span>
+                                            <p class="sevenrock-card-motion-reveal-text">{{ $extendedRelDesc !== '' ? $extendedRelDesc : ($release->title . ' — Nuevo lanzamiento en Seven Rock Radio.') }}</p>
+                                        </div>
                                         <img src="{{ $coverUrl }}"
                                              alt="Portada de {{ $release->title }} — {{ $release->artist_name }}"
                                              width="400" height="400"

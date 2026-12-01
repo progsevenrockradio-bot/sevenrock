@@ -19,16 +19,26 @@
             @else
                 <div class="grid gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                     @foreach($newReleases as $release)
-                        <div class="sevenrock-card-motion border border-[#2b2b2b] bg-[rgba(16,16,18,.8)] p-4 flex flex-col justify-between transition-all duration-300 hover:-translate-y-2 hover:border-[#c32720]/40 group rounded-[12px] shadow-lg">
+                        @php
+                            $releaseRevealText = \App\Models\Post::sanitizeExcerpt($release->description, null, 240);
+                        @endphp
+                        <div class="sevenrock-card-motion border border-[#2b2b2b] bg-[rgba(16,16,18,.8)] p-4 flex flex-col justify-between transition-colors duration-300 hover:border-[#c32720]/40 group rounded-[12px] shadow-lg">
                             <div>
                                 <!-- Portada -->
                                 <div class="sevenrock-card-motion-frame relative aspect-square overflow-hidden border border-[#2b2b2b] bg-[#111] rounded-[8px]">
-                                    <img src="{{ $release->cover_image_url }}" alt="{{ $release->title }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy">
+                                    <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                        <span class="sevenrock-card-motion-reveal-label">{{ $release->artist_name }}</span>
+                                        <p class="sevenrock-card-motion-reveal-text">{{ $releaseRevealText !== '' ? $releaseRevealText : ($release->title . ' — Nuevo lanzamiento en Seven Rock Radio.') }}</p>
+                                    </div>
+                                    <a href="{{ route('new-releases.single', $release->slug) }}" class="relative z-[2] block h-full w-full" aria-label="Ver detalles de {{ $release->title }} de {{ $release->artist_name }}">
+                                        <img src="{{ $release->cover_image_url }}" alt="{{ $release->title }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy">
+                                    </a>
                                     @if($release->youtube_url)
-                                        <a href="{{ $release->youtube_url }}" target="_blank" rel="noreferrer" class="absolute inset-0 flex items-center justify-center bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 rounded-[8px]">
-                                            <svg class="h-12 w-12 text-[#c32720] hover:scale-110 transition-transform" fill="currentColor" viewBox="0 0 24 24">
+                                        <a href="{{ $release->youtube_url }}" target="_blank" rel="noreferrer" aria-label="Ver {{ $release->title }} en YouTube" class="absolute right-2.5 bottom-2.5 z-20 inline-flex items-center gap-1 rounded-full border border-white/15 bg-black/80 px-2.5 py-1 text-[10px] font-display uppercase tracking-wider text-white hover:border-[#c32720] hover:bg-[#c32720] transition-colors">
+                                            <svg class="h-3.5 w-3.5 text-[#ff3b30] group-hover:text-white" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                                 <path d="M23.498 6.163a3.003 3.003 0 00-2.11-2.11C19.517 3.545 12 3.545 12 3.545s-7.517 0-9.388.508a3.003 3.003 0 00-2.11 2.11C0 8.033 0 12 0 12s0 3.967.502 5.837a3.003 3.003 0 002.11 2.11c1.871.508 9.388.508 9.388.508s7.517 0 9.388-.508a3.003 3.003 0 002.11-2.11C24 15.967 24 12 24 12s0-3.967-.502-5.837zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
                                             </svg>
+                                            <span>Video</span>
                                         </a>
                                     @endif
                                 </div>

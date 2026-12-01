@@ -25,19 +25,28 @@
                         $category = data_get($post, 'categories.0', 'Blog');
                         $excerpt = data_get($post, 'excerpt');
                     @endphp
-                    <article class="sevenrock-card-motion lucille-masonry-card group relative overflow-hidden bg-[#1d1d1d] {{ $span }}">
+                    @php
+                        $masonryRevealText = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 240);
+                    @endphp
+                    <article class="sevenrock-card-motion lucille-masonry-card group relative overflow-hidden bg-[#121216] {{ $span }}">
                         @if ($image)
-                            <img
-                                src="{{ str_starts_with($image, 'http') ? $image : asset($image) }}"
-                                alt="{{ data_get($post, 'image_alt') ?: $title }}"
-                                width="1200"
-                                height="800"
-                                class="sevenrock-card-motion-media lucille-card-bg absolute inset-0 aspect-[3/2] h-full w-full object-cover opacity-55"
-                                style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
-                                loading="lazy"
-                                decoding="async"
-                            >
-                            <span class="absolute inset-0 bg-black/20"></span>
+                            <div class="sevenrock-card-motion-frame absolute inset-0 bg-[#121216]">
+                                <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                    <span class="sevenrock-card-motion-reveal-label">{{ $category }}</span>
+                                    <p class="sevenrock-card-motion-reveal-text">{{ $masonryRevealText !== '' ? $masonryRevealText : $title }}</p>
+                                </div>
+                                <img
+                                    src="{{ str_starts_with($image, 'http') ? $image : asset($image) }}"
+                                    alt="{{ data_get($post, 'image_alt') ?: $title }}"
+                                    width="1200"
+                                    height="800"
+                                    class="sevenrock-card-motion-media lucille-card-bg absolute inset-0 aspect-[3/2] h-full w-full object-cover opacity-65"
+                                    style="object-position: {{ \App\Models\Post::resolveObjectPosition($post) }};"
+                                    loading="lazy"
+                                    decoding="async"
+                                >
+                                <span class="pointer-events-none absolute inset-0 z-[3] bg-gradient-to-t from-black/85 via-black/35 to-black/15"></span>
+                            </div>
                         @else
                             <span class="absolute inset-0 bg-[rgba(7,16,33,.4)]"></span>
                         @endif
@@ -46,7 +55,7 @@
                             <x-luto :nombre="data_get($post, 'en_memoria_nombre')" />
                         @endif
 
-                        <div class="absolute inset-x-0 bottom-0 p-7">
+                        <div class="absolute inset-x-0 bottom-0 z-10 p-7">
                             <h2 class="font-display text-2xl font-light uppercase text-[#f9f9f9] transition duration-300 group-hover:text-lucille-accent">{{ $title }}</h2>
                             <p class="mt-2 text-sm italic text-[#cbcbcb]">{{ $date }} · {{ $category }}</p>
                             <div class="mt-3 inline-flex items-center gap-2">

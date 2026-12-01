@@ -43,17 +43,24 @@
 
                         @if ($isHero)
                             {{-- Featured Hero Post Card --}}
+                            @php
+                                $heroRevealText = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 280);
+                            @endphp
                             <article class="sevenrock-card-motion blog-card-hero group">
                                 @if ($image)
                                     @php $objectPosition = \App\Models\Post::resolveObjectPosition($post); @endphp
                                     <div class="sevenrock-card-motion-frame relative hero-image-wrapper mb-6 md:mb-0 shrink-0 overflow-hidden rounded-xl border border-white/5 shadow-2xl aspect-video bg-[#0c0c0c]">
-                                        <a href="{{ $url }}" class="block hero-slide" style="background-image: url('{{ str_starts_with($image, 'http') ? $image : asset($image) }}'); background-position: {{ $objectPosition }};">
+                                        <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                            <span class="sevenrock-card-motion-reveal-label">{{ $date ?: 'Destacado' }}</span>
+                                            <p class="sevenrock-card-motion-reveal-text">{{ $heroRevealText !== '' ? $heroRevealText : $title }}</p>
+                                        </div>
+                                        <a href="{{ $url }}" class="relative z-[2] block h-full w-full" aria-label="Leer artículo: {{ $title }}">
                                             <img
                                                 src="{{ str_starts_with($image, 'http') ? $image : asset($image) }}"
                                                 alt="{{ data_get($post, 'image_alt') ?: $title }}"
                                                 width="1200"
                                                 height="675"
-                                                class="sevenrock-card-motion-media hero-slide-img"
+                                                class="sevenrock-card-motion-media w-full h-full object-cover"
                                                 style="object-position: {{ $objectPosition }};"
                                                 loading="lazy"
                                                 decoding="async"
@@ -153,10 +160,17 @@
                             @endif
 
                             {{-- Standard Post Card --}}
+                            @php
+                                $cardRevealText = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 240);
+                            @endphp
                             <article class="sevenrock-card-motion blog-card-premium group">
                                 @if ($image)
                                     <div class="sevenrock-card-motion-frame relative mb-5 overflow-hidden rounded-xl border border-white/5 aspect-video shrink-0 bg-[#0c0c0c]">
-                                        <a href="{{ $url }}" class="block h-full">
+                                        <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                            <span class="sevenrock-card-motion-reveal-label">{{ $date ?: 'Editorial' }}</span>
+                                            <p class="sevenrock-card-motion-reveal-text">{{ $cardRevealText !== '' ? $cardRevealText : $title }}</p>
+                                        </div>
+                                        <a href="{{ $url }}" class="relative z-[2] block h-full w-full" aria-label="Leer artículo: {{ $title }}">
                                             <img
                                                 src="{{ str_starts_with($image, 'http') ? $image : asset($image) }}"
                                                 alt="{{ data_get($post, 'image_alt') ?: $title }}"

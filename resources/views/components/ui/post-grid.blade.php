@@ -15,11 +15,17 @@
                 ? (\App\Support\PublicMediaUrl::normalizePublicUrl($rawImage) ?: $rawImage)
                 : null;
             $cleanExcerpt = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 160);
+            $extendedExcerpt = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 280);
         @endphp
         <article class="sevenrock-card-motion group flex h-full min-w-0 flex-col overflow-hidden border border-lucille-line/30 bg-[#121215] transition-colors duration-200 hover:border-lucille-accent/50">
             {{-- Cabecera visual con alto contraste y respaldo explícito --}}
             <a href="{{ $url }}" class="sevenrock-card-motion-frame relative block aspect-[16/10] w-full overflow-hidden bg-[#0e0e11]" aria-label="Leer artículo: {{ $title }}">
                 @if ($hasImage && $imageUrl)
+                    @if ($extendedExcerpt !== '')
+                        <div class="sevenrock-card-motion-reveal sevenrock-card-motion-reveal--has-badge" aria-hidden="true">
+                            <p class="sevenrock-card-motion-reveal-text">{{ $extendedExcerpt }}</p>
+                        </div>
+                    @endif
                     <img
                         src="{{ $imageUrl }}"
                         alt="{{ $imageAlt }}"
@@ -40,8 +46,8 @@
                     </div>
                 @endif
 
-                <div class="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/80 to-transparent"></div>
-                <span class="absolute left-3 top-3 inline-flex items-center rounded bg-black/85 border border-white/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[.16em] text-white backdrop-blur-xs">
+                <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-black/80 to-transparent"></div>
+                <span class="absolute left-3 top-3 z-10 inline-flex items-center rounded bg-black/85 border border-white/15 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[.16em] text-white backdrop-blur-xs">
                     {{ $category }}
                 </span>
             </a>

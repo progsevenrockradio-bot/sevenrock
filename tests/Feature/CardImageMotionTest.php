@@ -32,12 +32,25 @@ class CardImageMotionTest extends TestCase
 
         $this->assertStringContainsString('sevenrock-card-motion', $postGridHtml);
         $this->assertStringContainsString('sevenrock-card-motion-frame', $postGridHtml);
+        $this->assertStringContainsString('sevenrock-card-motion-reveal', $postGridHtml);
         $this->assertStringContainsString('sevenrock-card-motion-media', $postGridHtml);
         $this->assertStringContainsString('object-position: 50% 8%;', $postGridHtml);
         $this->assertStringNotContainsString('group-hover:scale-105', $postGridHtml);
 
         $css = file_get_contents(resource_path('css/app.css')) ?: '';
-        $this->assertStringContainsString('translate3d(10px, 14px, 0) rotate(3.2deg)', $css);
+        $this->assertStringContainsString('translate3d(10px, 58%, 0) rotate(-4.5deg)', $css);
+        $this->assertStringContainsString('.sevenrock-card-motion-reveal', $css);
+        $this->assertStringContainsString('@media (hover: none), (pointer: coarse)', $css);
         $this->assertStringContainsString('@media (prefers-reduced-motion: reduce)', $css);
+        $this->assertStringContainsString('.blog-card-premium.sevenrock-card-motion:hover', $css);
+
+        $releasesTemplate = file_get_contents(resource_path('views/pages/new-releases-index.blade.php')) ?: '';
+        $this->assertStringNotContainsString('hover:-translate-y-2', $releasesTemplate);
+        $this->assertStringContainsString('sevenrock-card-motion-reveal', $releasesTemplate);
+
+        $blogStandardTemplate = file_get_contents(resource_path('views/pages/blog-standard.blade.php')) ?: '';
+        $this->assertStringNotContainsString('class="block hero-slide" style="background-image:', $blogStandardTemplate);
+        $this->assertStringContainsString('sevenrock-card-motion-reveal', $blogStandardTemplate);
     }
 }
+
