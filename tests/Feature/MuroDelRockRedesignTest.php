@@ -108,8 +108,25 @@ class MuroDelRockRedesignTest extends TestCase
             ->assertSee('Vista previa restringida (Demostración)')
             ->assertSee('Sombras del Sur (Demo)')
             ->assertSee('Mente Fugaz (Demo)')
-            ->assertSee('Vista previa (Demo)');
+            ->assertSee('Vista previa (Demo)')
+            ->assertSee('Instagram de demostración')
+            ->assertSee('assets/dev/audio/sample.mp3')
+            ->assertDontSee('ROCKNET');
 
         $this->assertSame($beforeCount, Talent::count());
+    }
+
+    public function test_populares_tab_is_hidden_when_no_interaction_data_exists(): void
+    {
+        $this->createTalent([
+            'band_name' => 'Banda Sin Interacciones',
+            'interacts' => 0,
+        ]);
+
+        $response = $this->get(route('talents.explore'));
+        $response->assertOk()
+            ->assertSee('Banda Sin Interacciones')
+            ->assertSee('Recientes')
+            ->assertDontSee('sort=popular', false);
     }
 }

@@ -44,6 +44,10 @@ class PublicProfileController extends Controller
         $viewMode = $request->input('view') === 'list' ? 'list' : 'grid';
 
         $baseQuery = Talent::query()->publiclyVisible();
+        $hasPopularData = (clone $baseQuery)->where('interacts', '>', 0)->exists();
+        if ($sort === 'popular' && ! $hasPopularData) {
+            $sort = 'recent';
+        }
 
         $countries = (clone $baseQuery)
             ->whereNotNull('country')
@@ -113,6 +117,7 @@ class PublicProfileController extends Controller
             'selectedCountry' => $country,
             'hasAudio' => $hasAudio,
             'sort' => $sort,
+            'hasPopularData' => $hasPopularData,
             'viewMode' => $viewMode,
             'search' => $search,
             'plans' => config('payment.plans', []),
@@ -130,6 +135,10 @@ class PublicProfileController extends Controller
         $viewMode = $request->input('view') === 'list' ? 'list' : 'grid';
 
         $demoBands = $this->buildDemoBands();
+        $hasPopularData = $demoBands->contains(fn (Talent $band): bool => (int) $band->interacts > 0);
+        if ($sort === 'popular' && ! $hasPopularData) {
+            $sort = 'recent';
+        }
         $countries = $demoBands->pluck('country')->filter()->unique()->sort()->values();
         $featuredTalents = $demoBands->where('is_featured', true)->values();
 
@@ -173,6 +182,7 @@ class PublicProfileController extends Controller
             'selectedCountry' => $country,
             'hasAudio' => $hasAudio,
             'sort' => $sort,
+            'hasPopularData' => $hasPopularData,
             'viewMode' => $viewMode,
             'search' => $search,
             'plans' => config('payment.plans', []),
@@ -182,23 +192,118 @@ class PublicProfileController extends Controller
 
     /**
      * Build 8 in-memory demonstration bands for restricted visual preview only.
+     * Uses only local authorized preview assets and creates zero DB records,
+     * emails, stats, or broadcast jobs.
      *
      * @return Collection<int, Talent>
      */
     private function buildDemoBands(): Collection
     {
+        $demoAudioUrl = file_exists(public_path('assets/dev/audio/sample.mp3'))
+            ? asset('assets/dev/audio/sample.mp3')
+            : '';
+
         $specs = [
-            ['band_name' => 'Sombras del Sur (Demo)', 'country' => 'España', 'plan' => 'pro', 'is_featured' => true, 'interacts' => 142, 'bio' => 'Rock alternativo con guitarras afiladas y letras directas desde el sur.', 'logo' => 'assets/lucille/guitar-1245856_1920.jpg', 'has_audio' => true],
-            ['band_name' => 'Nómada Eléctrico (Demo)', 'country' => 'México', 'plan' => 'premium', 'is_featured' => true, 'interacts' => 198, 'bio' => 'Metal moderno con base rítmica contundente y producción independiente.', 'logo' => 'assets/lucille/pedalboard-1511069_1920.jpg', 'has_audio' => true],
-            ['band_name' => 'Vértigo 84 (Demo)', 'country' => 'Argentina', 'plan' => 'basic', 'is_featured' => true, 'interacts' => 115, 'bio' => 'Hard rock clásico de alto voltaje nacido en salas de ensayo porteñas.', 'logo' => 'assets/lucille/man-597179_1920.jpg', 'has_audio' => true],
-            ['band_name' => 'Asfalto Rojo (Demo)', 'country' => 'Chile', 'plan' => 'free', 'is_featured' => false, 'interacts' => 64, 'bio' => 'Rock urbano crudo con sello propio y repertorio en español.', 'logo' => 'assets/lucille/music-1284505_1920.jpg', 'has_audio' => false],
-            ['band_name' => 'Indómita (Demo)', 'country' => 'Colombia', 'plan' => 'pro', 'is_featured' => false, 'interacts' => 89, 'bio' => 'Cuarteto de rock potente con armonías vocales y energía de directo.', 'logo' => 'assets/lucille/freedom-at-21-header.jpg', 'has_audio' => true],
-            ['band_name' => 'Desierto Líquido (Demo)', 'country' => 'España', 'plan' => 'basic', 'is_featured' => false, 'interacts' => 77, 'bio' => 'Riffs pesados, afinaciones graves y pasajes instrumentales.', 'logo' => 'assets/lucille/guitar-1758005_1920.jpg', 'has_audio' => true],
-            ['band_name' => 'Ironía Urbana (Demo)', 'country' => 'Uruguay', 'plan' => 'premium', 'is_featured' => false, 'interacts' => 156, 'bio' => 'Rock clásico en español con actitud, coros y esencia de carretera.', 'logo' => 'assets/lucille/pedalboard-1511069_1920.jpg', 'has_audio' => true],
-            ['band_name' => 'Mente Fugaz (Demo)', 'country' => 'Perú', 'plan' => 'free', 'is_featured' => false, 'interacts' => 41, 'bio' => 'Sonidos envolventes y guitarras atmosféricas de escena independiente.', 'logo' => 'assets/lucille/guitar-1245856_1920.jpg', 'has_audio' => false],
+            [
+                'band_name' => 'Sombras del Sur (Demo)',
+                'country' => 'España',
+                'plan' => 'pro',
+                'is_featured' => true,
+                'interacts' => 142,
+                'bio' => 'Rock alternativo con guitarras afiladas, dinámicas atmosféricas y letras directas grabadas en directo desde el sur.',
+                'logo' => 'assets/lucille/guitar-1245856_1920.jpg',
+                'has_audio' => true,
+                'track_title' => 'Adelanto de demostración — Sombras del Sur',
+                'socials' => ['instagram' => '#demo-instagram', 'spotify' => '#demo-spotify', 'youtube' => '#demo-youtube'],
+            ],
+            [
+                'band_name' => 'Nómada Eléctrico (Demo)',
+                'country' => 'México',
+                'plan' => 'premium',
+                'is_featured' => true,
+                'interacts' => 198,
+                'bio' => 'Metal moderno con base rítmica contundente, riffs afinados y producción independiente pensada para grandes escenarios.',
+                'logo' => 'assets/lucille/pedalboard-1511069_1920.jpg',
+                'has_audio' => true,
+                'track_title' => 'Adelanto de demostración — Nómada Eléctrico',
+                'socials' => ['instagram' => '#demo-instagram', 'spotify' => '#demo-spotify', 'youtube' => '#demo-youtube'],
+            ],
+            [
+                'band_name' => 'Vértigo 84 (Demo)',
+                'country' => 'Argentina',
+                'plan' => 'basic',
+                'is_featured' => true,
+                'interacts' => 115,
+                'bio' => 'Hard rock clásico de alto voltaje nacido en salas de ensayo porteñas con solos incendiarios y coros potentes.',
+                'logo' => 'assets/lucille/man-597179_1920.jpg',
+                'has_audio' => true,
+                'track_title' => 'Adelanto de demostración — Vértigo 84',
+                'socials' => ['instagram' => '#demo-instagram', 'youtube' => '#demo-youtube'],
+            ],
+            [
+                'band_name' => 'Asfalto Rojo (Demo)',
+                'country' => 'Chile',
+                'plan' => 'free',
+                'is_featured' => false,
+                'interacts' => 64,
+                'bio' => 'Rock urbano crudo con sello propio, letras callejeras y repertorio íntegramente en español.',
+                'logo' => 'assets/lucille/music-1284505_1920.jpg',
+                'has_audio' => false,
+                'track_title' => null,
+                'socials' => ['instagram' => '#demo-instagram', 'tiktok' => '#demo-tiktok'],
+            ],
+            [
+                'band_name' => 'Indómita (Demo)',
+                'country' => 'Colombia',
+                'plan' => 'pro',
+                'is_featured' => false,
+                'interacts' => 89,
+                'bio' => 'Cuarteto de rock potente con armonías vocales, bajo protagonista y energía arrolladora de directo.',
+                'logo' => 'assets/lucille/freedom-at-21-header.jpg',
+                'has_audio' => true,
+                'track_title' => 'Adelanto de demostración — Indómita',
+                'socials' => ['instagram' => '#demo-instagram', 'spotify' => '#demo-spotify', 'website' => '#demo-web'],
+            ],
+            [
+                'band_name' => 'Desierto Líquido (Demo)',
+                'country' => 'España',
+                'plan' => 'basic',
+                'is_featured' => false,
+                'interacts' => 77,
+                'bio' => 'Riffs pesados, afinaciones graves, pedales fuzz y pasajes instrumentales de espíritu stoner.',
+                'logo' => 'assets/lucille/guitar-1758005_1920.jpg',
+                'has_audio' => true,
+                'track_title' => 'Adelanto de demostración — Desierto Líquido',
+                'socials' => ['spotify' => '#demo-spotify', 'youtube' => '#demo-youtube'],
+            ],
+            [
+                'band_name' => 'Ironía Urbana (Demo)',
+                'country' => 'Uruguay',
+                'plan' => 'premium',
+                'is_featured' => false,
+                'interacts' => 156,
+                'bio' => 'Rock clásico en español con actitud, guitarras gemelas y esencia de carretera.',
+                'logo' => 'assets/lucille/guitarist-407212_1920.jpg',
+                'has_audio' => true,
+                'track_title' => 'Adelanto de demostración — Ironía Urbana',
+                'socials' => ['instagram' => '#demo-instagram', 'spotify' => '#demo-spotify', 'youtube' => '#demo-youtube'],
+            ],
+            [
+                'band_name' => 'Mente Fugaz (Demo)',
+                'country' => 'Perú',
+                'plan' => 'free',
+                'is_featured' => false,
+                'interacts' => 41,
+                'bio' => 'Sonidos envolventes, delays largos y guitarras atmosféricas surgidas de la escena independiente.',
+                'logo' => 'assets/lucille/microphone-1206364_1920.jpg',
+                'has_audio' => false,
+                'track_title' => null,
+                'socials' => ['instagram' => '#demo-instagram'],
+            ],
         ];
 
-        return collect($specs)->map(function (array $spec, int $index): Talent {
+        return collect($specs)->map(function (array $spec, int $index) use ($demoAudioUrl): Talent {
+            $socials = $spec['socials'];
             $talent = new Talent([
                 'band_name' => $spec['band_name'],
                 'country' => $spec['country'],
@@ -209,9 +314,11 @@ class PublicProfileController extends Controller
                 'logo' => $spec['logo'],
                 'subscription_status' => 'active',
                 'is_hidden' => false,
-                'instagram_url' => null,
-                'spotify_url' => null,
-                'youtube_url' => null,
+                'instagram_url' => $socials['instagram'] ?? null,
+                'spotify_url' => $socials['spotify'] ?? null,
+                'youtube_url' => $socials['youtube'] ?? null,
+                'tiktok_url' => $socials['tiktok'] ?? null,
+                'website_url' => $socials['website'] ?? null,
             ]);
             $talent->id = 9000 + $index;
 
@@ -221,9 +328,9 @@ class PublicProfileController extends Controller
                     'type' => 'mp3',
                     'status' => 'approved',
                     'is_exclusive' => false,
-                    'title' => 'Adelanto de demostración',
-                    'filename' => 'demo-preview.mp3',
-                    'url' => '',
+                    'title' => $spec['track_title'] ?? 'Adelanto de demostración',
+                    'filename' => 'sample.mp3',
+                    'url' => $demoAudioUrl,
                 ]);
                 $media->push($track);
             }
