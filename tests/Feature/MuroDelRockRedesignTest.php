@@ -113,22 +113,30 @@ class MuroDelRockRedesignTest extends TestCase
             ->assertSee('assets/dev/audio/sample.mp3')
             ->assertSee('muro-del-rock-banner.png')
             ->assertSee('dark-background.webp')
+            ->assertSee('data-muro-mosaic', false)
+            ->assertSee('muro-mosaic-grid', false)
+            ->assertSee('muro-card-reveal-text', false)
+            ->assertSee('muro-card-bio-static', false)
+            ->assertSee('tabindex="0"', false)
+            ->assertDontSee('items-stretch', false)
             ->assertDontSee('headers/muro-del-rock-header.jpg')
             ->assertDontSee('ROCKNET');
 
-        // Verify demo preview filters (country, plan, has_audio, search, sort=popular, view=list)
+        // Verify demo preview filters (country + has_audio excludes Spanish band without audio)
         $this->actingAs($admin)
             ->get(route('admin.muro.preview', ['country' => 'España', 'has_audio' => 1]))
             ->assertOk()
             ->assertSee('Sombras del Sur (Demo)')
-            ->assertSee('Desierto Líquido (Demo)')
+            ->assertDontSee('Desierto Líquido (Demo)')
             ->assertDontSee('Mente Fugaz (Demo)');
 
+        // Verify list view keeps list layout without mosaic
         $this->actingAs($admin)
             ->get(route('admin.muro.preview', ['sort' => 'popular', 'view' => 'list']))
             ->assertOk()
             ->assertSee('Nómada Eléctrico (Demo)')
-            ->assertSee('space-y-4', false);
+            ->assertSee('space-y-4', false)
+            ->assertDontSee('data-muro-mosaic', false);
 
         $this->assertSame($beforeCount, Talent::count());
     }

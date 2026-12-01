@@ -335,8 +335,8 @@
                 </div>
             </div>
 
-            {{-- Grid o Lista de Tarjetas --}}
-            <div class="{{ $currentView === 'list' ? 'space-y-4' : 'grid gap-5 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 items-stretch' }}">
+            {{-- Mosaico por columnas (4 de igual ancho en escritorio, alturas naturales) o Vista de Lista --}}
+            <div @if ($currentView === 'grid') data-muro-mosaic @endif class="{{ $currentView === 'list' ? 'space-y-4' : 'muro-mosaic-grid grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-5 items-start' }}">
                 @forelse ($talents as $talent)
                     @php
                         $tracks = $talent->media
@@ -356,16 +356,21 @@
                             'website'   => $talent->website_url,
                         ]);
 
-                        $cardBio = $talent->bio ?: 'Proyecto musical independiente en el catálogo de Seven Rock Radio.';
+                        $cardBio = trim((string) ($talent->bio ?? ''));
+                        $cardCountry = trim((string) ($talent->country ?? ''));
                     @endphp
 
-                    <article class="sevenrock-card-motion group relative flex {{ $currentView === 'list' ? 'flex-col sm:flex-row' : 'flex-col' }} overflow-hidden rounded-xl border {{ $theme['border'] }} bg-[#121216] shadow-xl transition-colors duration-200">
-                        {{-- Fotografía con efecto de desplazamiento/inclinación y transición fundida al texto --}}
-                        <div class="sevenrock-card-motion-frame relative {{ $currentView === 'list' ? 'aspect-[16/10] sm:w-64 sm:shrink-0' : 'aspect-[4/3] w-full' }} bg-[#0d0d10]">
-                            <div class="sevenrock-card-motion-reveal sevenrock-card-motion-reveal--has-badge" aria-hidden="true">
-                                <span class="sevenrock-card-motion-reveal-label">{{ $talent->country ?: 'Escena independiente' }}</span>
-                                <p class="sevenrock-card-motion-reveal-text">{{ $cardBio }}</p>
-                            </div>
+                    <article
+                        @if ($currentView === 'grid') tabindex="0" aria-labelledby="muro-card-title-{{ $loop->index }}" @endif
+                        class="{{ $currentView === 'grid' ? 'muro-mosaic-item muro-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c32720] ' : '' }}sevenrock-card-motion group relative flex {{ $currentView === 'list' ? 'flex-col sm:flex-row' : 'flex-col' }} overflow-hidden rounded-xl border {{ $theme['border'] }} bg-[#121216] shadow-xl transition-colors duration-200">
+                        {{-- Fotografía con altura natural en mosaico y efecto de desplazamiento/inclinación interno --}}
+                        <div class="sevenrock-card-motion-frame relative {{ $currentView === 'list' ? 'aspect-[16/10] sm:w-64 sm:shrink-0' : 'w-full' }} bg-[#0d0d10]">
+                            {{-- Reseña revelada al desplazarse la imagen (sin repetir el país, que siempre está visible abajo) --}}
+                            @if ($cardBio !== '')
+                                <div class="sevenrock-card-motion-reveal {{ $currentView === 'grid' ? 'muro-card-reveal' : 'sevenrock-card-motion-reveal--has-badge' }}" aria-hidden="true">
+                                    <p class="{{ $currentView === 'grid' ? 'muro-card-reveal-text' : 'sevenrock-card-motion-reveal-text' }}">{{ $cardBio }}</p>
+                                </div>
+                            @endif
 
                             @if ($talent->logoUrl())
                                 <img
@@ -373,10 +378,10 @@
                                     alt="{{ $talent->band_name }}"
                                     loading="lazy"
                                     decoding="async"
-                                    class="sevenrock-card-motion-media h-full w-full object-cover"
+                                    class="sevenrock-card-motion-media block w-full {{ $currentView === 'list' ? 'h-full object-cover' : 'h-auto max-h-[340px] object-cover' }}"
                                 >
                             @else
-                                <div class="sevenrock-card-motion-media flex h-full w-full items-center justify-center bg-[#101012] text-gray-500">
+                                <div class="sevenrock-card-motion-media flex {{ $currentView === 'list' ? 'h-full' : 'h-36' }} w-full items-center justify-center bg-[#101012] text-gray-500">
                                     <span class="font-display text-2xl tracking-widest">7RR</span>
                                 </div>
                             @endif
@@ -398,28 +403,33 @@
                             </div>
 
                             {{-- Integración degradada entre la foto y el cuerpo oscuro de la tarjeta --}}
-                            <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-16 bg-gradient-to-t from-[#121216] via-[#121216]/55 to-transparent"></div>
+                            <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 h-14 bg-gradient-to-t from-[#121216] via-[#121216]/55 to-transparent"></div>
                         </div>
 
-                        {{-- Cuerpo de la tarjeta --}}
-                        <div class="relative z-10 flex flex-1 min-w-0 flex-col justify-between px-4 pb-4 pt-2">
+                        {{-- Cuerpo de la tarjeta (altura natural ajustada a su contenido real, sin huecos artificiales) --}}
+                        <div class="relative z-10 flex min-w-0 {{ $currentView === 'list' ? 'flex-1 justify-between py-3.5 px-4' : 'flex-col gap-3 px-4 pb-4 pt-2' }}">
                             <div>
-                                <h3 class="font-display text-[17px] leading-snug font-bold uppercase tracking-[0.04em] text-white {{ $theme['hoverText'] }} transition-colors line-clamp-2">
+                                <h3 id="muro-card-title-{{ $loop->index }}" class="font-display text-[17px] leading-snug font-bold uppercase tracking-[0.04em] text-white {{ $theme['hoverText'] }} transition-colors line-clamp-2">
                                     {{ $talent->band_name }}
                                 </h3>
-                                <p class="mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-400">
-                                    <svg class="h-3.5 w-3.5 shrink-0 text-[#c32720]" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" />
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
-                                    </svg>
-                                    <span>{{ $talent->country ?: 'Escena independiente' }}</span>
-                                </p>
-                                <p class="mt-2.5 text-xs leading-relaxed text-gray-300 line-clamp-2">
-                                    {{ $cardBio }}
-                                </p>
+                                @if ($cardCountry !== '')
+                                    <p class="mt-0.5 flex items-center gap-1.5 text-[11px] text-gray-400">
+                                        <svg class="h-3.5 w-3.5 shrink-0 text-[#c32720]" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17.657 16.657L13.414 20.9a2 2 0 01-2.828 0l-4.243-4.243a8 8 0 1111.314 0z" />
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                                        </svg>
+                                        <span>{{ $cardCountry }}</span>
+                                    </p>
+                                @endif
+                                @if ($cardBio !== '')
+                                    {{-- Reseña estática: visible en móvil, sin hover o con movimiento reducido; en escritorio con ratón queda solo para lectores de pantalla --}}
+                                    <p class="muro-card-bio-static mt-2 text-xs leading-relaxed text-gray-300 line-clamp-4">
+                                        {{ $cardBio }}
+                                    </p>
+                                @endif
                             </div>
 
-                            <div class="mt-4 space-y-3">
+                            <div class="{{ $currentView === 'list' ? 'mt-4' : '' }} space-y-2.5">
                                 {{-- Reproductor compacto independiente (sin anidar en otro enlace) --}}
                                 @if ($latestTrack)
                                     <div class="rounded-lg border border-white/10 bg-black/50 p-2.5" data-muro-audio-box>
@@ -586,6 +596,54 @@
     @push('scripts')
     <script>
     document.addEventListener('DOMContentLoaded', () => {
+        @if ($currentView === 'grid')
+        // Mosaico por columnas con alturas naturales (exclusivo de #el-muro en vista cuadrícula)
+        const mosaic = document.querySelector('[data-muro-mosaic]');
+        if (mosaic) {
+            const GAP_PX = 20;
+            let lastWidth = window.innerWidth;
+
+            const applyMosaicSpans = () => {
+                const items = mosaic.querySelectorAll(':scope > .muro-mosaic-item');
+                if (!items.length) return;
+
+                mosaic.classList.remove('is-mosaic-ready');
+                items.forEach((item) => { item.style.gridRowEnd = ''; });
+
+                if (window.innerWidth < 640) {
+                    return;
+                }
+
+                const spans = Array.from(items).map((item) => {
+                    const naturalHeight = item.getBoundingClientRect().height;
+                    return Math.ceil(naturalHeight + GAP_PX);
+                });
+
+                items.forEach((item, idx) => {
+                    item.style.gridRowEnd = `span ${spans[idx]}`;
+                });
+                mosaic.classList.add('is-mosaic-ready');
+            };
+
+            applyMosaicSpans();
+
+            mosaic.querySelectorAll('img').forEach((img) => {
+                if (!img.complete) {
+                    img.addEventListener('load', applyMosaicSpans, { once: true });
+                    img.addEventListener('error', applyMosaicSpans, { once: true });
+                }
+            });
+
+            window.addEventListener('load', applyMosaicSpans, { once: true });
+            window.addEventListener('resize', () => {
+                if (window.innerWidth !== lastWidth) {
+                    lastWidth = window.innerWidth;
+                    applyMosaicSpans();
+                }
+            });
+        }
+        @endif
+
         let activeAudio = null;
         let activeBtn = null;
 

@@ -43,6 +43,9 @@ class CardImageMotionTest extends TestCase
         $this->assertStringContainsString('@media (hover: none), (pointer: coarse)', $css);
         $this->assertStringContainsString('@media (prefers-reduced-motion: reduce)', $css);
         $this->assertStringContainsString('.blog-card-premium.sevenrock-card-motion:hover', $css);
+        $this->assertStringContainsString('translate3d(10px, 72%, 0) rotate(-3deg)', $css);
+        $this->assertStringContainsString('.muro-card .muro-card-bio-static', $css);
+        $this->assertStringContainsString('@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce)', $css);
 
         $releasesTemplate = file_get_contents(resource_path('views/pages/new-releases-index.blade.php')) ?: '';
         $this->assertStringNotContainsString('hover:-translate-y-2', $releasesTemplate);
