@@ -56,70 +56,78 @@
             'tiktok'    => ['label' => 'TikTok',    'color' => 'hover:border-[#25F4EE] hover:text-[#25F4EE]'],
             'website'   => ['label' => 'Web',       'color' => 'hover:border-[#ff5b52] hover:text-[#ff5b52]'],
         ];
+        $muroBannerUrl = \App\Models\ThemeSetting::current()->talents_banner_url;
+        $usesDefaultMuroBanner = str_ends_with((string) $muroBannerUrl, 'assets/lucille/muro-del-rock-banner.png');
     @endphp
 
-    {{-- ═══════════ CABECERA ROCKERA + BUSCADOR DESTACADO ═══════════ --}}
-    <section class="relative overflow-hidden border-b border-white/10 bg-[#0b0b0e]">
-        <div class="absolute inset-0 bg-cover bg-center opacity-40" style="background-image: url('{{ asset('assets/lucille/headers/muro-del-rock-header.jpg') }}');"></div>
-        <div class="absolute inset-0 bg-[radial-gradient(circle_at_20%_45%,rgba(195,39,32,0.34),transparent_52%),radial-gradient(circle_at_85%_20%,rgba(195,39,32,0.16),transparent_45%),linear-gradient(180deg,rgba(8,8,10,0.68)_0%,rgba(12,12,15,0.96)_100%)]"></div>
+    {{-- ═══════════ CABECERA ROCKERA CON IMAGEN ORIGINAL DE JOSÉ + BUSCADOR DESTACADO ═══════════ --}}
+    <section class="relative overflow-hidden border-b border-white/10 bg-[#09090c]">
+        {{-- Fondo ambiental derivado exclusivamente de la imagen original del Muro --}}
+        <div class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-25 blur-md scale-105" style="background-image: url('{{ $muroBannerUrl }}');"></div>
+        <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(180deg,rgba(9,9,12,0.82)_0%,rgba(9,9,12,0.72)_45%,rgba(14,14,18,0.98)_100%)]"></div>
 
-        <div class="relative z-10 mx-auto max-w-[1220px] px-4 sm:px-6 pt-28 pb-10 md:pt-32 md:pb-12">
+        <div class="relative z-10 mx-auto max-w-[1220px] px-4 sm:px-6 pt-24 pb-8 md:pt-28 md:pb-10">
+            <h1 class="sr-only">El Muro del Rock — Catálogo de bandas y artistas independientes de Seven Rock Radio</h1>
+
             {{-- Banner de vista previa restringida (solo cuando se visualizan bandas de demostración) --}}
             @if ($isDemo)
-                <div class="mb-6 rounded-lg border border-amber-400/40 bg-amber-950/90 px-4 py-2.5 text-center text-xs text-amber-100 shadow-lg backdrop-blur-xs">
+                <div class="mb-5 rounded-lg border border-amber-400/40 bg-amber-950/95 px-4 py-2.5 text-center text-xs text-amber-100 shadow-lg backdrop-blur-xs">
                     <strong class="uppercase tracking-wider text-amber-300">Vista previa restringida (Demostración):</strong>
                     Estas 8 bandas, sus redes de ejemplo y el audio local son ficticios para revisar el diseño. No crean registros ni aparecen en el catálogo público.
                 </div>
             @endif
 
-            <div class="grid gap-8 lg:grid-cols-[0.92fr_1.28fr] lg:items-center">
-                <div class="min-w-0">
-                    <span class="inline-block font-display text-xs sm:text-sm font-bold uppercase tracking-[0.28em] text-[#e8e8ee] drop-shadow">
-                        El Muro del
-                    </span>
-                    <h1 class="mt-0.5 font-display text-5xl sm:text-6xl md:text-7xl font-bold italic uppercase leading-none tracking-[0.03em] text-[#c32720] drop-shadow-[0_6px_28px_rgba(195,39,32,0.45)]">
-                        ROCK
-                    </h1>
-                    <svg class="mt-1.5 h-2.5 w-44 text-[#c32720]" viewBox="0 0 220 12" fill="none" aria-hidden="true">
-                        <path d="M2 8.5C42 2.5 112 1.8 218 6.5" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>
-                        <path d="M16 10.5C72 7.2 138 6.8 196 9.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" opacity="0.65"/>
-                    </svg>
-                    <p class="mt-3 max-w-md text-xs sm:text-[13px] uppercase tracking-[0.12em] text-gray-200 leading-relaxed">
-                        Descubre bandas independientes, escucha adelantos aprobados y conecta con la escena de Seven Rock Radio.
-                    </p>
-                    <p class="mt-2 text-xs text-gray-400">
-                        ¿Buscas dejar saludos en directo? Visita el <a href="{{ route('comunidad.muro') }}" class="text-[#ff5b52] hover:underline font-semibold">Muro de la Comunidad</a>.
-                    </p>
-                </div>
+            {{-- Arte original de cabecera diseñado por José (muro-del-rock-banner.png / .webp) --}}
+            <div class="relative overflow-hidden rounded-xl border border-white/10 bg-[#08080a] shadow-[0_24px_60px_rgba(0,0,0,0.82)]">
+                <picture class="block w-full">
+                    @if ($usesDefaultMuroBanner)
+                        <source srcset="{{ asset('assets/lucille/muro-del-rock-banner.webp') }}" type="image/webp">
+                    @endif
+                    <img
+                        src="{{ $muroBannerUrl }}"
+                        alt="Muro del Rock - Talentos de la Comunidad - Seven Rock Radio"
+                        width="1024"
+                        height="361"
+                        style="aspect-ratio: 1024 / 361;"
+                        class="block w-full h-auto max-w-full object-cover"
+                        loading="eager"
+                        fetchpriority="high"
+                        decoding="async"
+                    >
+                </picture>
+                <div class="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0b0b0f] via-[#0b0b0f]/55 to-transparent"></div>
+            </div>
 
-                <div class="min-w-0">
-                    <form method="GET" action="{{ $formAction }}" class="flex flex-col sm:flex-row gap-2.5 rounded-xl border border-white/15 bg-black/80 p-2 shadow-[0_22px_54px_rgba(0,0,0,0.82)] backdrop-blur-md">
-                        <input type="hidden" name="plan" value="{{ $selectedPlanKey }}">
-                        <input type="hidden" name="country" value="{{ $selectedCountryVal }}">
-                        @if ($hasAudioFilter)<input type="hidden" name="has_audio" value="1">@endif
-                        <input type="hidden" name="sort" value="{{ $currentSort }}">
-                        <input type="hidden" name="view" value="{{ $currentView }}">
-                        <label for="muro-search-input" class="sr-only">Buscar bandas, país o presentación</label>
-                        <div class="relative flex-1 flex items-center">
-                            <svg class="pointer-events-none absolute left-3.5 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                            </svg>
-                            <input
-                                id="muro-search-input"
-                                type="search"
-                                name="search"
-                                value="{{ $search ?? '' }}"
-                                placeholder="Buscar bandas, país o presentación..."
-                                class="h-11 w-full rounded-lg bg-transparent pl-10 pr-3 text-sm text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#c32720]"
-                            >
-                        </div>
-                        <button type="submit" class="h-11 shrink-0 rounded-lg bg-[#c32720] hover:bg-[#a9201a] px-7 font-display text-xs font-bold uppercase tracking-[0.18em] text-white shadow-lg shadow-[#c32720]/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
-                            Buscar
-                        </button>
-                    </form>
+            {{-- Franja integrada del buscador destacado + países disponibles + enlace a Comunidad --}}
+            <div class="relative z-20 -mt-5 sm:-mt-7 mx-auto max-w-[980px] px-2 sm:px-4">
+                <form method="GET" action="{{ $formAction }}" class="flex flex-col sm:flex-row gap-2.5 rounded-xl border border-white/15 bg-[#0b0b0f]/95 p-2.5 shadow-[0_22px_54px_rgba(0,0,0,0.88)] backdrop-blur-md">
+                    <input type="hidden" name="plan" value="{{ $selectedPlanKey }}">
+                    <input type="hidden" name="country" value="{{ $selectedCountryVal }}">
+                    @if ($hasAudioFilter)<input type="hidden" name="has_audio" value="1">@endif
+                    <input type="hidden" name="sort" value="{{ $currentSort }}">
+                    <input type="hidden" name="view" value="{{ $currentView }}">
+                    <label for="muro-search-input" class="sr-only">Buscar bandas, país o presentación</label>
+                    <div class="relative flex-1 flex items-center">
+                        <svg class="pointer-events-none absolute left-3.5 h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                        </svg>
+                        <input
+                            id="muro-search-input"
+                            type="search"
+                            name="search"
+                            value="{{ $search ?? '' }}"
+                            placeholder="Buscar bandas, país o presentación..."
+                            class="h-11 w-full rounded-lg bg-transparent pl-10 pr-3 text-sm text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#c32720]"
+                        >
+                    </div>
+                    <button type="submit" class="h-11 shrink-0 rounded-lg bg-[#c32720] hover:bg-[#a9201a] px-7 font-display text-xs font-bold uppercase tracking-[0.18em] text-white shadow-lg shadow-[#c32720]/20 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">
+                        Buscar
+                    </button>
+                </form>
 
+                <div class="mt-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-[11px] text-gray-400">
                     @if ($countries->isNotEmpty())
-                        <div class="mt-3.5 flex flex-wrap items-center gap-2 text-[11px] text-gray-400">
+                        <div class="flex flex-wrap items-center gap-2">
                             <span class="uppercase tracking-wider text-gray-400">Países disponibles:</span>
                             @foreach ($countries->take(6) as $countryOption)
                                 <a
@@ -131,12 +139,19 @@
                             @endforeach
                         </div>
                     @endif
+                    <p class="text-xs text-gray-400 sm:text-right">
+                        ¿Buscas dejar saludos en directo? <a href="{{ route('comunidad.muro') }}" class="text-[#ff5b52] hover:underline font-semibold">Muro de la Comunidad</a>.
+                    </p>
                 </div>
             </div>
         </div>
     </section>
 
-    <div class="relative overflow-x-clip bg-[#0e0e12] text-[#dcdcdc] font-sans">
+    {{-- Cuerpo con textura carbón original Lucille (dark-background.webp / .jpg) --}}
+    <div class="relative overflow-x-clip bg-[#121215] text-[#dcdcdc] font-sans">
+        <div class="pointer-events-none absolute inset-0 z-0 bg-cover bg-center bg-no-repeat opacity-25 mix-blend-luminosity" style="background-image: -webkit-image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') 1x, url('{{ asset('assets/lucille/dark-background.jpg') }}') 1x); background-image: image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') type('image/webp'), url('{{ asset('assets/lucille/dark-background.jpg') }}') type('image/jpeg'));"></div>
+        <div class="pointer-events-none absolute inset-0 z-0 bg-gradient-to-b from-[#121215]/75 via-[#121215]/88 to-[#121215]"></div>
+        <div class="relative z-10">
         {{-- ═══════════ BARRA DE FILTROS FIABLES ═══════════ --}}
         <section class="border-b border-white/10 bg-[#141419]/95">
             <div class="mx-auto max-w-[1220px] px-4 sm:px-6 py-3.5">
@@ -530,19 +545,19 @@
 
         {{-- ═══════════ CIERRE CON BORDE DE PAPEL RASGADO + INVITACIÓN A REGISTRAR BANDA ═══════════ --}}
         <section class="relative bg-[#09090c] pt-10 pb-14 overflow-hidden">
-            {{-- Borde superior de papel rasgado (transición orgánica desde #0e0e12 hacia #09090c) --}}
+            {{-- Borde superior de papel rasgado (transición orgánica desde #121215 hacia #09090c) --}}
             <div class="pointer-events-none absolute inset-x-0 top-0 -translate-y-[1px] z-20 leading-none" aria-hidden="true">
                 <svg class="block w-full h-8 sm:h-10" viewBox="0 0 1440 48" preserveAspectRatio="none">
-                    <path d="M0,0 L1440,0 L1440,14 L1404,24 L1370,12 L1334,34 L1292,16 L1254,30 L1212,11 L1168,36 L1124,18 L1082,29 L1038,12 L994,35 L950,15 L908,28 L864,13 L820,37 L776,17 L732,31 L688,12 L644,34 L600,15 L556,29 L512,11 L468,36 L424,18 L380,30 L336,13 L292,35 L248,16 L204,29 L160,12 L116,34 L72,17 L34,28 L0,15 Z" fill="#0e0e12"/>
+                    <path d="M0,0 L1440,0 L1440,14 L1404,24 L1370,12 L1334,34 L1292,16 L1254,30 L1212,11 L1168,36 L1124,18 L1082,29 L1038,12 L994,35 L950,15 L908,28 L864,13 L820,37 L776,17 L732,31 L688,12 L644,34 L600,15 L556,29 L512,11 L468,36 L424,18 L380,30 L336,13 L292,35 L248,16 L204,29 L160,12 L116,34 L72,17 L34,28 L0,15 Z" fill="#121215"/>
                     <path d="M0,16 L34,29 L72,18 L116,35 L160,13 L204,30 L248,17 L292,36 L336,14 L380,31 L424,19 L468,37 L512,12 L556,30 L600,16 L644,35 L688,13 L732,32 L776,18 L820,38 L864,14 L908,29 L950,16 L994,36 L1038,13 L1082,30 L1124,19 L1168,37 L1212,12 L1254,31 L1292,17 L1334,35 L1370,13 L1404,25 L1440,15" fill="none" stroke="rgba(235,230,224,0.22)" stroke-width="2.2"/>
                     <path d="M0,18 L34,31 L72,20 L116,37 L160,15 L204,32 L248,19 L292,38 L336,16 L380,33 L424,21 L468,39 L512,14 L556,32 L600,18 L644,37 L688,15 L732,34 L776,20 L820,40 L864,16 L908,31 L950,18 L994,38 L1038,15 L1082,32 L1124,21 L1168,39 L1212,14 L1254,33 L1292,19 L1334,37 L1370,15 L1404,27 L1440,17" fill="none" stroke="rgba(195,39,32,0.52)" stroke-width="1.4"/>
                 </svg>
             </div>
 
-            {{-- Ambientación fotográfica izquierda (guitarra/ampli) y textura oscura derecha --}}
-            <div class="pointer-events-none absolute inset-y-0 left-0 w-full md:w-2/5 opacity-30 bg-cover bg-center" style="background-image: url('{{ asset('assets/lucille/guitar-1245856_1920.jpg') }}');"></div>
-            <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(9,9,12,0.55)_0%,rgba(9,9,12,0.94)_42%,rgba(22,8,10,0.96)_100%)]"></div>
-            <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_55%,rgba(195,39,32,0.22),transparent_48%)]"></div>
+            {{-- Fondo coherente con la textura carbón original de Lucille y acento rojo rock --}}
+            <div class="pointer-events-none absolute inset-0 bg-cover bg-center opacity-25 mix-blend-luminosity" style="background-image: -webkit-image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') 1x, url('{{ asset('assets/lucille/dark-background.jpg') }}') 1x); background-image: image-set(url('{{ asset('assets/lucille/dark-background.webp') }}') type('image/webp'), url('{{ asset('assets/lucille/dark-background.jpg') }}') type('image/jpeg'));"></div>
+            <div class="pointer-events-none absolute inset-0 bg-[linear-gradient(90deg,rgba(9,9,12,0.88)_0%,rgba(14,10,12,0.94)_52%,rgba(28,8,10,0.95)_100%)]"></div>
+            <div class="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_55%,rgba(195,39,32,0.24),transparent_48%)]"></div>
 
             <div class="relative z-10 mx-auto max-w-[1220px] px-4 sm:px-6 pt-6">
                 <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-6 rounded-xl border border-white/10 bg-black/45 p-6 sm:p-9 backdrop-blur-xs shadow-2xl">
@@ -565,6 +580,7 @@
                 </div>
             </div>
         </section>
+        </div>
     </div>
 
     @push('scripts')

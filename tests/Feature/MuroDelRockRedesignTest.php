@@ -111,7 +111,24 @@ class MuroDelRockRedesignTest extends TestCase
             ->assertSee('Vista previa (Demo)')
             ->assertSee('Instagram de demostración')
             ->assertSee('assets/dev/audio/sample.mp3')
+            ->assertSee('muro-del-rock-banner.png')
+            ->assertSee('dark-background.webp')
+            ->assertDontSee('headers/muro-del-rock-header.jpg')
             ->assertDontSee('ROCKNET');
+
+        // Verify demo preview filters (country, plan, has_audio, search, sort=popular, view=list)
+        $this->actingAs($admin)
+            ->get(route('admin.muro.preview', ['country' => 'España', 'has_audio' => 1]))
+            ->assertOk()
+            ->assertSee('Sombras del Sur (Demo)')
+            ->assertSee('Desierto Líquido (Demo)')
+            ->assertDontSee('Mente Fugaz (Demo)');
+
+        $this->actingAs($admin)
+            ->get(route('admin.muro.preview', ['sort' => 'popular', 'view' => 'list']))
+            ->assertOk()
+            ->assertSee('Nómada Eléctrico (Demo)')
+            ->assertSee('space-y-4', false);
 
         $this->assertSame($beforeCount, Talent::count());
     }
