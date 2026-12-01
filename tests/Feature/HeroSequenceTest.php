@@ -247,4 +247,108 @@ class HeroSequenceTest extends TestCase
         $this->assertSame('video', $fresh->hero_slides[1]['media_type']);
         $this->assertSame(12, $fresh->hero_slides[1]['duration_seconds']);
     }
+
+    public function test_hero_renders_time_of_day_ambient_layers_and_visibility_pause_guards(): void
+    {
+        $slides = [
+            ['image' => 'assets/lucille/pedalboard-1511069_1920.jpg', 'role' => 'opening'],
+            ['image' => 'assets/lucille/man-597179_1920.jpg', 'role' => 'closing'],
+        ];
+
+        $autoSlides = [
+            [
+                'type' => 'group-cards',
+                'group' => 'news',
+                'label' => 'Noticias Rock',
+                'cards' => [[
+                    'image' => 'https://example.com/news.jpg',
+                    'object_position' => '50% 8%',
+                    'title' => 'Noticia ambiente',
+                    'subtitle' => '01 de diciembre',
+                    'schedule' => '',
+                    'badge' => 'Noticia',
+                    'url' => 'https://example.com/2026/12/01/noticia-ambiente',
+                    'external' => false,
+                    'action_label' => 'Leer noticia',
+                    'is_main' => true,
+                    'tilt' => -1.5,
+                ]],
+            ],
+        ];
+
+        $html = view('components.sections.hero-rocks', [
+            'slides' => $slides,
+            'autoSlides' => $autoSlides,
+            'interval' => 5000,
+            'transition' => 'slide',
+        ])->render();
+
+        // Preserve sequence timings and card content
+        $this->assertStringContainsString('[10000,5000,10000]', $html);
+        $this->assertStringContainsString('aria-label="Leer noticia: Noticia ambiente"', $html);
+
+        // Single shared ambient layer & CSS custom properties (never repeated per slide)
+        $this->assertSame(1, substr_count($html, 'class="hero-ambient"'));
+        $this->assertStringContainsString('data-hero-stage="background"', $html);
+        $this->assertStringContainsString('data-hero-stage="foreground"', $html);
+        $this->assertStringContainsString('hero-ambient__band--day', $html);
+        $this->assertStringContainsString('hero-ambient__band--transition', $html);
+        $this->assertStringContainsString('hero-ambient__twilight-glow', $html);
+        $this->assertStringContainsString('hero-ambient__band--night', $html);
+        $this->assertStringContainsString('hero-ambient__smoke--1', $html);
+        $this->assertStringContainsString('hero-ambient__smoke--4', $html);
+        $this->assertStringNotContainsString('hero-ambient__night-mist', $html);
+        $this->assertStringContainsString('--hero-day-opacity', $html);
+        $this->assertStringContainsString('--hero-transition-opacity', $html);
+        $this->assertStringContainsString('--hero-night-opacity', $html);
+        $this->assertStringContainsString('aria-hidden="true"', $html);
+
+        // Local device clock + visibility/reduced-motion/mobile pause guards
+        $this->assertStringContainsString('IntersectionObserver', $html);
+        $this->assertStringContainsString('visibilitychange', $html);
+        $this->assertStringContainsString('prefers-reduced-motion: reduce', $html);
+        $this->assertStringContainsString('data-hero-ambient-paused', $html);
+        $this->assertStringContainsString('computeAmbientForDate', $html);
+    }
+
+    public function test_hero_dev_ambient_selector_is_rendered_in_dev_and_omitted_in_production(): void
+    {
+        $slides = [
+            ['image' => 'assets/lucille/pedalboard-1511069_1920.jpg', 'role' => 'opening'],
+        ];
+
+        $devHtml = view('components.sections.hero-rocks', [
+            'slides' => $slides,
+            'autoSlides' => [],
+            'ambientDevControls' => true,
+        ])->render();
+
+        $this->assertStringContainsString('data-hero-ambient-dev-selector', $devHtml);
+        $this->assertStringContainsString('ambientDevEnabled: true', $devHtml);
+        $this->assertStringContainsString("setAmbientMode('day')", $devHtml);
+        $this->assertStringContainsString("setAmbientMode('transition')", $devHtml);
+        $this->assertStringContainsString("setAmbientMode('night')", $devHtml);
+
+        $originalEnv = $this->app['env'];
+        $this->app['env'] = 'production';
+        request()->query->set('hero_demo_groups', '1');
+
+        try {
+            $prodHtml = view('components.sections.hero-rocks', [
+                'slides' => $slides,
+                'autoSlides' => [],
+            ])->render();
+        } finally {
+            request()->query->remove('hero_demo_groups');
+            $this->app['env'] = $originalEnv;
+        }
+
+        $this->assertStringNotContainsString('data-hero-ambient-dev-selector', $prodHtml);
+        $this->assertStringNotContainsString('Noticias Rock (demo)', $prodHtml);
+        $this->assertStringContainsString('ambientDevEnabled: false', $prodHtml);
+        $this->assertStringContainsString('data-hero-ambient-indicator', $prodHtml);
+        $this->assertStringContainsString('Ambiente de día', $prodHtml);
+        $this->assertStringContainsString('Atardecer', $prodHtml);
+        $this->assertStringContainsString('Ambiente nocturno', $prodHtml);
+    }
 }

@@ -1,10 +1,57 @@
-@props(['slides' => [], 'autoSlides' => [], 'interval' => 5000, 'transition' => 'slide'])
+@props(['slides' => [], 'autoSlides' => [], 'interval' => 5000, 'transition' => 'slide', 'ambientDevControls' => null])
 
 @php
+    $showAmbientDevControls = $ambientDevControls !== null
+        ? (bool) $ambientDevControls
+        : ! app()->environment('production');
     $rawSlides = is_array($slides)
         ? array_values(array_filter($slides, fn ($s) => ! empty($s['image'] ?? null) || (($s['media_type'] ?? 'image') === 'video' && ! empty($s['video_url'] ?? null))))
         : [];
     $autoSlides = is_array($autoSlides) ? array_values($autoSlides) : [];
+
+    // Demo de grupos intermedios SOLO en desarrollo (?hero_demo_groups=1), en memoria:
+    // no crea registros ni existe en producción. Sirve para revisar el ambiente detrás de las tarjetas.
+    $heroDemoGroups = ! app()->environment('production')
+        && request()->query('hero_demo_groups') === '1'
+        && empty($autoSlides);
+    if ($heroDemoGroups) {
+        $demoCard = static fn (string $img, string $title, string $subtitle, string $badge, string $action, float $tilt, bool $main = false): array => [
+            'image' => asset('assets/lucille/' . $img),
+            'object_position' => '50% 40%',
+            'title' => $title,
+            'subtitle' => $subtitle,
+            'schedule' => '',
+            'badge' => $badge,
+            'url' => '#',
+            'external' => false,
+            'action_label' => $action,
+            'is_main' => $main,
+            'tilt' => $tilt,
+        ];
+        $autoSlides = [
+            [
+                'type' => 'group-cards',
+                'group' => 'news',
+                'label' => 'Noticias Rock (demo)',
+                'cards' => [
+                    $demoCard('guitar-1245856_1920.jpg', 'Demo · Gira de invierno', '1 de diciembre', 'Demo', 'Leer noticia', -2.4, true),
+                    $demoCard('microphone-1206364_1920.jpg', 'Demo · Nuevo directo', '30 de noviembre', 'Demo', 'Leer noticia', 1.8),
+                    $demoCard('guitarist-407212_1920.jpg', 'Demo · Entrevista exclusiva', '29 de noviembre', 'Demo', 'Leer noticia', -1.6),
+                    $demoCard('audience_opt.jpg', 'Demo · Festival confirmado', '28 de noviembre', 'Demo', 'Leer noticia', 2.2),
+                ],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'releases',
+                'label' => 'Nuevos Lanzamientos (demo)',
+                'cards' => [
+                    $demoCard('album1.jpg', 'Demo · Álbum uno', 'Banda demo', 'Demo', 'Ver lanzamiento', -2.4, true),
+                    $demoCard('album2.jpg', 'Demo · Álbum dos', 'Banda demo', 'Demo', 'Ver lanzamiento', 1.8),
+                    $demoCard('album3.jpg', 'Demo · Álbum tres', 'Banda demo', 'Demo', 'Ver lanzamiento', -1.6),
+                ],
+            ],
+        ];
+    }
 
     $fallbackImage = asset('assets/lucille/pedalboard-1511069_1920.jpg');
     if (empty($rawSlides) && empty($autoSlides)) {
@@ -73,6 +120,7 @@
 
     $totalSlideCount = count($sequence);
     $durations = array_map(static fn (array $s): int => (int) ($s['duration_ms'] ?? 5000), $sequence);
+    $slideKinds = array_map(static fn (array $s): string => $s['type'] === 'seasonal' ? 'seasonal' : 'group', $sequence);
 @endphp
 
 <section
@@ -82,6 +130,7 @@
         direction: 1,
         total: {{ $totalSlideCount }},
         durations: {{ Js::from($durations) }},
+        kinds: {{ Js::from($slideKinds) }},
         timer: null,
         userPaused: false,
         hovered: false,
@@ -89,15 +138,195 @@
         reducedMotion: false,
         dragStartX: 0,
         dragMoved: false,
+        ambientDevEnabled: {{ Js::from($showAmbientDevControls) }},
+        ambientMode: 'auto',
+        ambientPhase: 'night',
+        localTimeLabel: '',
+        dayOpacity: 0,
+        transitionOpacity: 0,
+        nightOpacity: 1,
+        inViewport: true,
+        tabVisible: true,
+        mobileStatic: false,
+        ambientTimer: null,
+        ambientObserver: null,
+        onVisibilityChange: null,
+        mqReducedMotion: null,
+        mqMobileAmbient: null,
         init() {
-            const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-            this.reducedMotion = mq.matches;
-            mq.addEventListener('change', (e) => {
+            this.mqReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+            this.reducedMotion = this.mqReducedMotion.matches;
+            this.mqReducedMotion.addEventListener('change', (e) => {
                 this.reducedMotion = e.matches;
                 this.syncAutoPlay();
+                this.syncAmbientTicker();
             });
+            this.initAmbient();
             this.syncVideos();
             this.syncAutoPlay();
+        },
+        destroy() {
+            if (this.timer) {
+                clearTimeout(this.timer);
+                this.timer = null;
+            }
+            if (this.ambientTimer) {
+                clearTimeout(this.ambientTimer);
+                this.ambientTimer = null;
+            }
+            if (this.ambientObserver) {
+                this.ambientObserver.disconnect();
+                this.ambientObserver = null;
+            }
+            if (this.onVisibilityChange) {
+                document.removeEventListener('visibilitychange', this.onVisibilityChange);
+                this.onVisibilityChange = null;
+            }
+        },
+        get ambientPaused() {
+            return !this.inViewport || !this.tabVisible || this.reducedMotion || this.mobileStatic;
+        },
+        get ambientIndicatorLabel() {
+            const labels = {
+                day: 'Ambiente de día',
+                dawn: 'Amanecer',
+                dusk: 'Atardecer',
+                night: 'Ambiente nocturno',
+            };
+            const name = labels[this.ambientPhase] ?? 'Ambiente nocturno';
+            const suffix = (this.ambientDevEnabled && this.ambientMode !== 'auto') ? ' (prueba)' : '';
+            return this.localTimeLabel ? `${this.localTimeLabel} · ${name}${suffix}` : `${name}${suffix}`;
+        },
+        formatLocalTime24(dateObj) {
+            const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mm = String(d.getMinutes()).padStart(2, '0');
+            return `${hh}:${mm}`;
+        },
+        smoothstep(edge0, edge1, x) {
+            const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+            return t * t * (3 - 2 * t);
+        },
+        computeAmbientForDate(dateObj) {
+            const d = dateObj instanceof Date && !Number.isNaN(dateObj.getTime()) ? dateObj : new Date();
+            const h = d.getHours() + (d.getMinutes() / 60) + (d.getSeconds() / 3600);
+            const r = (v) => Number(v.toFixed(3));
+
+            // Amanecer 06:00–08:30: el humo se disipa primero, luego luz cálida, luego el sol de día.
+            if (h >= 6 && h < 8.5) {
+                return {
+                    night: r(1 - this.smoothstep(6, 7, h)),
+                    transition: r(Math.sin(Math.PI * this.smoothstep(6, 8.5, h))),
+                    day: r(this.smoothstep(7.25, 8.5, h)),
+                    phase: 'dawn',
+                };
+            }
+            if (h >= 8.5 && h < 18) {
+                return { day: 1, transition: 0, night: 0, phase: 'day' };
+            }
+            // Atardecer 18:00–21:00: el sol cede a la luz cálida; el humo solo entra al final.
+            if (h >= 18 && h < 21) {
+                return {
+                    day: r(1 - this.smoothstep(18, 19.25, h)),
+                    transition: r(Math.sin(Math.PI * this.smoothstep(18, 21, h))),
+                    night: r(this.smoothstep(20, 21, h)),
+                    phase: 'dusk',
+                };
+            }
+            return { day: 0, transition: 0, night: 1, phase: 'night' };
+        },
+        slideClass(i) {
+            return this.active === i
+                ? 'translate-x-0 opacity-100 z-20'
+                : (this.active > i ? '-translate-x-full opacity-0 z-10' : 'translate-x-full opacity-0 z-10');
+        },
+        refreshAmbient(customDate = null) {
+            const now = customDate instanceof Date && !Number.isNaN(customDate.getTime()) ? customDate : new Date();
+            this.localTimeLabel = this.formatLocalTime24(now);
+
+            let result;
+            if (this.ambientDevEnabled && this.ambientMode !== 'auto') {
+                if (this.ambientMode === 'day') {
+                    result = { day: 1, transition: 0, night: 0, phase: 'day' };
+                } else if (this.ambientMode === 'transition') {
+                    result = { day: 0.12, transition: 1, night: 0, phase: 'dusk' };
+                } else {
+                    result = { day: 0, transition: 0, night: 1, phase: 'night' };
+                }
+            } else {
+                result = this.computeAmbientForDate(now);
+            }
+
+            this.dayOpacity = result.day;
+            this.transitionOpacity = result.transition;
+            this.nightOpacity = result.night;
+            this.ambientPhase = result.phase;
+        },
+        setAmbientMode(mode) {
+            if (!this.ambientDevEnabled) return;
+            this.ambientMode = ['auto', 'day', 'transition', 'night'].includes(mode) ? mode : 'auto';
+            this.refreshAmbient();
+            this.syncAmbientTicker();
+        },
+        syncAmbientTicker() {
+            if (this.ambientTimer) {
+                clearTimeout(this.ambientTimer);
+                this.ambientTimer = null;
+            }
+            if (this.inViewport && this.tabVisible) {
+                const now = new Date();
+                const msToNextMinute = Math.max(500, ((60 - now.getSeconds()) * 1000) - now.getMilliseconds() + 50);
+                this.ambientTimer = setTimeout(() => {
+                    this.refreshAmbient();
+                    this.syncAmbientTicker();
+                }, msToNextMinute);
+            }
+        },
+        initAmbient() {
+            if (this.ambientDevEnabled) {
+                const params = new URLSearchParams(window.location.search);
+                const forced = (params.get('hero_ambient') || '').toLowerCase();
+                if (['day', 'transition', 'night', 'auto'].includes(forced)) {
+                    this.ambientMode = forced;
+                } else if (forced === 'dawn' || forced === 'dusk') {
+                    this.ambientMode = 'transition';
+                }
+            }
+
+            this.mqMobileAmbient = window.matchMedia('(max-width: 767.98px), (hover: none) and (pointer: coarse)');
+            this.mobileStatic = this.mqMobileAmbient.matches;
+            this.mqMobileAmbient.addEventListener('change', (e) => {
+                this.mobileStatic = e.matches;
+            });
+
+            this.tabVisible = !document.hidden;
+            this.onVisibilityChange = () => {
+                this.tabVisible = !document.hidden;
+                if (this.tabVisible) {
+                    this.refreshAmbient();
+                }
+                this.syncAmbientTicker();
+            };
+            document.addEventListener('visibilitychange', this.onVisibilityChange);
+
+            if ('IntersectionObserver' in window) {
+                this.ambientObserver = new IntersectionObserver((entries) => {
+                    const entry = entries[0];
+                    if (!entry) return;
+                    const visible = entry.isIntersecting && entry.intersectionRatio > 0.01;
+                    if (visible !== this.inViewport) {
+                        this.inViewport = visible;
+                        if (visible && this.ambientMode === 'auto') {
+                            this.refreshAmbient();
+                        }
+                        this.syncAmbientTicker();
+                    }
+                }, { threshold: [0, 0.02] });
+                this.ambientObserver.observe(this.$root);
+            }
+
+            this.refreshAmbient();
+            this.syncAmbientTicker();
         },
         get isPlaying() {
             return !this.userPaused && !this.reducedMotion && !this.hovered && !this.focused;
@@ -186,6 +415,12 @@
     @keydown.arrow-right="next()"
     @hero-pause.window="onHover(true)"
     @hero-resume.window="onHover(false)"
+    @hero-ambient-clock.window="if (ambientDevEnabled && $event.detail?.iso) { ambientMode = 'auto'; refreshAmbient(new Date($event.detail.iso)); syncAmbientTicker(); }"
+    :style="`--hero-day-opacity: ${dayOpacity}; --hero-transition-opacity: ${transitionOpacity}; --hero-night-opacity: ${nightOpacity};`"
+    :data-hero-ambient-phase="ambientPhase"
+    :data-hero-ambient-mode="ambientMode"
+    :data-hero-ambient-paused="ambientPaused ? 'true' : 'false'"
+    :data-hero-active-kind="kinds[active] ?? 'seasonal'"
     role="region"
     aria-roledescription="carrusel"
     aria-label="Portada principal de Seven Rock Radio"
@@ -199,160 +434,198 @@
         </filter>
     </svg>
 
-    @foreach ($sequence as $index => $slide)
-        @if ($slide['type'] === 'seasonal')
-            {{-- ═══════════ Apertura / Cierre Navideño (recto, sin tarjetas superpuestas) ═══════════ --}}
-            <div
-                data-hero-slide="{{ $index }}"
-                data-hero-role="{{ $slide['role'] }}"
-                data-hero-duration="{{ $slide['duration_ms'] }}"
-                :class="active === {{ $index }}
-                    ? 'translate-x-0 opacity-100 z-20 pointer-events-auto'
-                    : (active > {{ $index }} ? '-translate-x-full opacity-0 z-10 pointer-events-none' : 'translate-x-full opacity-0 z-10 pointer-events-none')"
-                class="absolute inset-0 hero-slide transition-all duration-700 ease-out motion-reduce:transition-none"
-                style="background-image: url('{{ $slide['image'] }}');"
-                :aria-hidden="(active !== {{ $index }}).toString()"
-                :inert="active !== {{ $index }}"
-            >
-                @if ($slide['media_type'] === 'video' && $slide['youtube_id'])
-                    <img src="{{ $slide['image'] }}" alt="{{ $slide['label'] }}" class="hero-slide-img" loading="{{ $index === 0 ? 'eager' : 'lazy' }}">
-                    <template x-if="active === {{ $index }}">
-                        <iframe
-                            src="https://www.youtube.com/embed/{{ $slide['youtube_id'] }}?autoplay=1&mute=1&controls=0&loop=1&playlist={{ $slide['youtube_id'] }}&rel=0&playsinline=1"
-                            title="{{ $slide['label'] }}"
-                            class="absolute inset-0 z-10 h-full w-full pointer-events-none"
-                            frameborder="0"
-                            allow="autoplay; encrypted-media; picture-in-picture"
-                        ></iframe>
-                    </template>
-                @elseif ($slide['media_type'] === 'video' && $slide['video_url'] !== '')
-                    <video
-                        data-hero-video
-                        data-slide-index="{{ $index }}"
-                        data-src="{{ $slide['video_url'] }}"
-                        poster="{{ $slide['image'] }}"
-                        muted
-                        loop
-                        playsinline
-                        preload="none"
-                        class="hero-slide-img"
-                    ></video>
-                @else
-                    <img
-                        src="{{ $slide['image'] }}"
-                        alt="{{ $slide['label'] }}"
-                        class="hero-slide-img"
-                        width="1920"
-                        height="1080"
-                        loading="{{ $index === 0 ? 'eager' : 'lazy' }}"
-                        fetchpriority="{{ $index === 0 ? 'high' : 'low' }}"
-                        decoding="{{ $index === 0 ? 'sync' : 'async' }}"
-                        onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied = '1'; this.src = '{{ $fallbackImage }}'; this.parentElement.style.backgroundImage = 'url(\'{{ $fallbackImage }}\')'; }"
-                    >
-                @endif
+    {{-- ═══════════ Piso 1: fondos de cada diapositiva (fotos, vídeo, degradados) ═══════════ --}}
+    <div class="absolute inset-0 z-0" data-hero-stage="background">
+        @foreach ($sequence as $index => $slide)
+            @if ($slide['type'] === 'seasonal')
+                <div
+                    data-hero-slide-bg="{{ $index }}"
+                    :class="slideClass({{ $index }})"
+                    class="absolute inset-0 hero-slide transition-all duration-700 ease-out motion-reduce:transition-none"
+                    style="background-image: url('{{ $slide['image'] }}');"
+                    :aria-hidden="(active !== {{ $index }}).toString()"
+                >
+                    @if ($slide['media_type'] === 'video' && $slide['youtube_id'])
+                        <img src="{{ $slide['image'] }}" alt="{{ $slide['label'] }}" class="hero-slide-img" loading="{{ $index === 0 ? 'eager' : 'lazy' }}">
+                        <template x-if="active === {{ $index }}">
+                            <iframe
+                                src="https://www.youtube.com/embed/{{ $slide['youtube_id'] }}?autoplay=1&mute=1&controls=0&loop=1&playlist={{ $slide['youtube_id'] }}&rel=0&playsinline=1"
+                                title="{{ $slide['label'] }}"
+                                class="absolute inset-0 z-10 h-full w-full pointer-events-none"
+                                frameborder="0"
+                                allow="autoplay; encrypted-media; picture-in-picture"
+                            ></iframe>
+                        </template>
+                    @elseif ($slide['media_type'] === 'video' && $slide['video_url'] !== '')
+                        <video
+                            data-hero-video
+                            data-slide-index="{{ $index }}"
+                            data-src="{{ $slide['video_url'] }}"
+                            poster="{{ $slide['image'] }}"
+                            muted
+                            loop
+                            playsinline
+                            preload="none"
+                            class="hero-slide-img"
+                        ></video>
+                    @else
+                        <img
+                            src="{{ $slide['image'] }}"
+                            alt="{{ $slide['label'] }}"
+                            class="hero-slide-img"
+                            width="1920"
+                            height="1080"
+                            loading="{{ $index === 0 ? 'eager' : 'lazy' }}"
+                            fetchpriority="{{ $index === 0 ? 'high' : 'low' }}"
+                            decoding="{{ $index === 0 ? 'sync' : 'async' }}"
+                            onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied = '1'; this.src = '{{ $fallbackImage }}'; this.parentElement.style.backgroundImage = 'url(\'{{ $fallbackImage }}\')'; }"
+                        >
+                    @endif
+                </div>
+            @else
+                <div
+                    data-hero-slide-bg="{{ $index }}"
+                    :class="slideClass({{ $index }})"
+                    class="absolute inset-0 program-grid-slide bg-[#141110] transition-all duration-700 ease-out motion-reduce:transition-none"
+                    style="background-image: radial-gradient(circle at 50% 35%, rgba(195,39,32,0.16), rgba(12,12,14,0.96));"
+                    aria-hidden="true"
+                >
+                    <div class="program-grid-noise"></div>
+                    <div class="program-grid-vignette-left"></div>
+                    <div class="program-grid-vignette-right"></div>
+                </div>
+            @endif
+        @endforeach
+    </div>
 
-                @if ($slide['action_url'] !== '')
-                    <a
-                        href="{{ $slide['action_url'] }}"
-                        aria-label="{{ $slide['label'] }}"
-                        class="absolute inset-0 z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c32720]"
-                    ></a>
-                @endif
-            </div>
-        @else
-            {{-- ═══════════ Grupo intermedio con tarjetas de papel rasgado ═══════════ --}}
-            @php
-                $cards = $slide['cards'] ?? [];
-                $cardCount = count($cards);
-                $desktopCols = $cardCount <= 2 ? 'md:grid-cols-2 md:max-w-[760px]' : ($cardCount === 3 ? 'md:grid-cols-3 md:max-w-[1060px]' : 'md:grid-cols-2 lg:grid-cols-4 md:max-w-[1200px]');
-            @endphp
-            <div
-                data-hero-slide="{{ $index }}"
-                data-hero-group="{{ $slide['group'] }}"
-                data-hero-duration="{{ $slide['duration_ms'] }}"
-                :class="active === {{ $index }}
-                    ? 'translate-x-0 opacity-100 z-20 pointer-events-auto'
-                    : (active > {{ $index }} ? '-translate-x-full opacity-0 z-10 pointer-events-none' : 'translate-x-full opacity-0 z-10 pointer-events-none')"
-                class="absolute inset-0 program-grid-slide bg-[#141110] transition-all duration-700 ease-out motion-reduce:transition-none"
-                style="background-image: radial-gradient(circle at 50% 35%, rgba(195,39,32,0.16), rgba(12,12,14,0.96));"
-                :aria-hidden="(active !== {{ $index }}).toString()"
-                :inert="active !== {{ $index }}"
-            >
-                <div class="program-grid-noise"></div>
-                <div class="program-grid-vignette-left"></div>
-                <div class="program-grid-vignette-right"></div>
+    {{-- ═══════════ Piso 2: UNA única capa ambiental compartida por todo el hero ═══════════ --}}
+    <div class="hero-ambient" aria-hidden="true" data-hero-ambient>
+        <div class="hero-ambient__band hero-ambient__band--day" :data-ambient-band-hidden="(dayOpacity <= 0.001).toString()">
+            <div class="hero-ambient__day-beam hero-ambient__animated"></div>
+            <div class="hero-ambient__day-shaft hero-ambient__animated"></div>
+        </div>
+        <div class="hero-ambient__band hero-ambient__band--transition" :data-ambient-band-hidden="(transitionOpacity <= 0.001).toString()">
+            <div class="hero-ambient__twilight-glow"></div>
+            <div class="hero-ambient__twilight-ray hero-ambient__animated"></div>
+        </div>
+        <div class="hero-ambient__band hero-ambient__band--night" :data-ambient-band-hidden="(nightOpacity <= 0.001).toString()">
+            <div class="hero-ambient__smoke hero-ambient__smoke--1 hero-ambient__animated"></div>
+            <div class="hero-ambient__smoke hero-ambient__smoke--2 hero-ambient__animated"></div>
+            <div class="hero-ambient__smoke hero-ambient__smoke--3 hero-ambient__animated"></div>
+            <div class="hero-ambient__smoke hero-ambient__smoke--4 hero-ambient__animated"></div>
+        </div>
+    </div>
 
-                <div class="relative z-20 mx-auto flex h-full w-full max-w-[1260px] flex-col justify-center px-3 sm:px-6 pt-24 pb-16 sm:pt-28 md:pt-28 md:pb-20">
-                    {{-- Encabezado del grupo (siempre debajo de la barra de navegación) --}}
-                    <div class="mb-4 sm:mb-6 text-center">
-                        <span class="inline-block rounded bg-[#c32720]/90 px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-white shadow">
-                            {{ $slide['label'] }}
-                        </span>
-                        <h2 class="mt-1.5 font-display text-xl sm:text-2xl md:text-3xl uppercase tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
-                            {{ $slide['label'] }}
-                        </h2>
-                    </div>
+    {{-- ═══════════ Piso 3: contenido interactivo (enlaces, encabezados y tarjetas) ═══════════ --}}
+    <div class="absolute inset-0 z-20 pointer-events-none" data-hero-stage="foreground">
+        @foreach ($sequence as $index => $slide)
+            @if ($slide['type'] === 'seasonal')
+                {{-- Apertura / Cierre Navideño (recto, sin tarjetas superpuestas) --}}
+                <div
+                    data-hero-slide="{{ $index }}"
+                    data-hero-role="{{ $slide['role'] }}"
+                    data-hero-duration="{{ $slide['duration_ms'] }}"
+                    :class="slideClass({{ $index }}) + (active === {{ $index }} ? ' pointer-events-auto' : ' pointer-events-none')"
+                    class="absolute inset-0 transition-all duration-700 ease-out motion-reduce:transition-none"
+                    :aria-hidden="(active !== {{ $index }}).toString()"
+                    :inert="active !== {{ $index }}"
+                >
+                    @if ($slide['action_url'] !== '')
+                        <a
+                            href="{{ $slide['action_url'] }}"
+                            aria-label="{{ $slide['label'] }}"
+                            class="absolute inset-0 z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c32720]"
+                        ></a>
+                    @endif
+                </div>
+            @else
+                {{-- Grupo intermedio con tarjetas de papel rasgado --}}
+                @php
+                    $cards = $slide['cards'] ?? [];
+                    $cardCount = count($cards);
+                    $desktopCols = $cardCount <= 2 ? 'md:grid-cols-2 md:max-w-[760px]' : ($cardCount === 3 ? 'md:grid-cols-3 md:max-w-[1060px]' : 'md:grid-cols-2 lg:grid-cols-4 md:max-w-[1200px]');
+                @endphp
+                <div
+                    data-hero-slide="{{ $index }}"
+                    data-hero-group="{{ $slide['group'] }}"
+                    data-hero-duration="{{ $slide['duration_ms'] }}"
+                    :class="slideClass({{ $index }}) + (active === {{ $index }} ? ' pointer-events-auto' : ' pointer-events-none')"
+                    class="absolute inset-0 flex items-center justify-center overflow-hidden transition-all duration-700 ease-out motion-reduce:transition-none"
+                    :aria-hidden="(active !== {{ $index }}).toString()"
+                    :inert="active !== {{ $index }}"
+                >
+                    <div class="relative z-20 mx-auto flex h-full w-full max-w-[1260px] flex-col justify-center px-3 sm:px-6 pt-24 pb-16 sm:pt-28 md:pt-28 md:pb-20">
+                        {{-- Encabezado del grupo (siempre debajo de la barra de navegación) --}}
+                        <div class="mb-4 sm:mb-6 text-center">
+                            <span class="inline-block rounded bg-[#c32720]/90 px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-white shadow">
+                                {{ $slide['label'] }}
+                            </span>
+                            <h2 class="mt-1.5 font-display text-xl sm:text-2xl md:text-3xl uppercase tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
+                                {{ $slide['label'] }}
+                            </h2>
+                        </div>
 
-                    {{-- Tarjetas rasgadas: scroll horizontal táctil en móvil, grilla equilibrada en escritorio --}}
-                    <div class="flex gap-4 overflow-x-auto snap-x snap-mandatory px-3 pb-3 md:mx-auto md:grid {{ $desktopCols }} md:gap-5 lg:gap-6 md:overflow-visible md:px-0 md:pb-0 w-full items-stretch">
-                        @foreach ($cards as $ci => $card)
-                            @php
-                                $tilt = (float) ($card['tilt'] ?? 0);
-                                $isVideo = ($slide['group'] ?? '') === 'videos';
-                                $aspectClass = $isVideo ? 'aspect-video' : 'aspect-[4/3]';
-                            @endphp
-                            <a
-                                href="{{ $card['url'] }}"
-                                @if (!empty($card['external'])) target="_blank" rel="noopener noreferrer" @endif
-                                aria-label="{{ $card['action_label'] }}: {{ $card['title'] }}"
-                                @pointerdown="onCardPointerDown($event)"
-                                @pointermove="onCardPointerMove($event)"
-                                @click="onCardClick($event)"
-                                class="group relative flex w-[74vw] max-w-[280px] shrink-0 snap-center md:w-auto md:max-w-none flex-col bg-[#f4f1ea] p-2 sm:p-2.5 shadow-[0_18px_42px_rgba(0,0,0,0.85)] transition-transform duration-300 ease-out hover:rotate-0 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c32720] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121215]"
-                                style="transform: rotate({{ $tilt }}deg); filter: url(#torn-paper);"
-                            >
-                                <div class="relative w-full {{ $aspectClass }} overflow-hidden bg-[#121215]">
-                                    <img
-                                        src="{{ $card['image'] }}"
-                                        alt="{{ $card['title'] }}"
-                                        loading="lazy"
-                                        decoding="async"
-                                        onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied = '1'; this.src = '{{ asset('assets/lucille/logo.png') }}'; }"
-                                        class="h-full w-full object-cover"
-                                        style="object-position: {{ $card['object_position'] ?? '50% 12%' }};"
-                                    >
-                                    <span class="absolute top-2.5 left-2.5 z-10 bg-[#c32720] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white shadow">
-                                        {{ $card['badge'] }}
-                                    </span>
-                                </div>
-
-                                <div class="flex flex-1 flex-col justify-between bg-[#101012] p-3 text-left">
-                                    <div>
-                                        <p class="font-display text-sm sm:text-[15px] uppercase tracking-wider text-white line-clamp-2 leading-snug group-hover:text-[#ff5b52] transition-colors">
-                                            {{ $card['title'] }}
-                                        </p>
-                                        @if (!empty($card['subtitle']))
-                                            <p class="mt-1 font-sans text-[11px] uppercase tracking-wide text-gray-300 truncate">
-                                                {{ $card['subtitle'] }}
-                                            </p>
-                                        @endif
-                                        @if (!empty($card['schedule']))
-                                            <p class="mt-1 font-sans text-[11px] font-semibold text-[#ff5b52] truncate">
-                                                {{ $card['schedule'] }}
-                                            </p>
-                                        @endif
+                        {{-- Tarjetas rasgadas: scroll horizontal táctil en móvil, grilla equilibrada en escritorio --}}
+                        <div class="flex gap-4 overflow-x-auto snap-x snap-mandatory px-3 pb-3 md:mx-auto md:grid {{ $desktopCols }} md:gap-5 lg:gap-6 md:overflow-visible md:px-0 md:pb-0 w-full items-stretch">
+                            @foreach ($cards as $ci => $card)
+                                @php
+                                    $tilt = (float) ($card['tilt'] ?? 0);
+                                    $isVideo = ($slide['group'] ?? '') === 'videos';
+                                    $aspectClass = $isVideo ? 'aspect-video' : 'aspect-[4/3]';
+                                @endphp
+                                <a
+                                    href="{{ $card['url'] }}"
+                                    @if (!empty($card['external'])) target="_blank" rel="noopener noreferrer" @endif
+                                    aria-label="{{ $card['action_label'] }}: {{ $card['title'] }}"
+                                    @pointerdown="onCardPointerDown($event)"
+                                    @pointermove="onCardPointerMove($event)"
+                                    @click="onCardClick($event)"
+                                    class="group relative flex w-[74vw] max-w-[280px] shrink-0 snap-center md:w-auto md:max-w-none flex-col bg-[#f4f1ea] p-2 sm:p-2.5 shadow-[0_18px_42px_rgba(0,0,0,0.85)] transition-transform duration-300 ease-out hover:rotate-0 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c32720] focus-visible:ring-offset-2 focus-visible:ring-offset-[#121215]"
+                                    style="transform: rotate({{ $tilt }}deg); filter: url(#torn-paper);"
+                                >
+                                    <div class="relative w-full {{ $aspectClass }} overflow-hidden bg-[#121215]">
+                                        <img
+                                            src="{{ $card['image'] }}"
+                                            alt="{{ $card['title'] }}"
+                                            loading="lazy"
+                                            decoding="async"
+                                            onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied = '1'; this.src = '{{ asset('assets/lucille/logo.png') }}'; }"
+                                            class="h-full w-full object-cover"
+                                            style="object-position: {{ $card['object_position'] ?? '50% 12%' }};"
+                                        >
+                                        <span class="absolute top-2.5 left-2.5 z-10 bg-[#c32720] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white shadow">
+                                            {{ $card['badge'] }}
+                                        </span>
                                     </div>
-                                    <span class="mt-2.5 inline-flex items-center gap-1 font-display text-[11px] uppercase tracking-[0.14em] text-gray-200 group-hover:text-white">
-                                        {{ $card['action_label'] }} <span aria-hidden="true">&rarr;</span>
-                                    </span>
-                                </div>
-                            </a>
-                        @endforeach
+
+                                    <div class="flex flex-1 flex-col justify-between bg-[#101012] p-3 text-left">
+                                        <div>
+                                            <p class="font-display text-sm sm:text-[15px] uppercase tracking-wider text-white line-clamp-2 leading-snug group-hover:text-[#ff5b52] transition-colors">
+                                                {{ $card['title'] }}
+                                            </p>
+                                            @if (!empty($card['subtitle']))
+                                                <p class="mt-1 font-sans text-[11px] uppercase tracking-wide text-gray-300 truncate">
+                                                    {{ $card['subtitle'] }}
+                                                </p>
+                                            @endif
+                                            @if (!empty($card['schedule']))
+                                                <p class="mt-1 font-sans text-[11px] font-semibold text-[#ff5b52] truncate">
+                                                    {{ $card['schedule'] }}
+                                                </p>
+                                            @endif
+                                        </div>
+                                        <span class="mt-2.5 inline-flex items-center gap-1 font-display text-[11px] uppercase tracking-[0.14em] text-gray-200 group-hover:text-white">
+                                            {{ $card['action_label'] }} <span aria-hidden="true">&rarr;</span>
+                                        </span>
+                                    </div>
+                                </a>
+                            @endforeach
+                        </div>
                     </div>
                 </div>
-            </div>
-        @endif
-    @endforeach
+            @endif
+        @endforeach
+    </div>
 
     {{-- Overlays sutiles solo en slides estacionales --}}
     <div class="pointer-events-none absolute inset-0 z-10 bg-[rgba(0,0,0,.18)]"></div>
@@ -390,6 +663,63 @@
                 aria-label="Siguiente diapositiva"
                 class="w-7 h-7 flex items-center justify-center rounded-full text-white/80 hover:text-white hover:bg-white/10 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent">
                 <span aria-hidden="true">&rsaquo;</span>
+            </button>
+        </div>
+    @endif
+
+    <div
+        class="hero-ambient-indicator"
+        data-hero-ambient-indicator
+        x-show="localTimeLabel !== ''"
+        x-cloak
+    >
+        <span class="hero-ambient-indicator__dot" aria-hidden="true"></span>
+        <span x-text="ambientIndicatorLabel"></span>
+    </div>
+
+    @if ($showAmbientDevControls)
+        <div
+            class="hero-ambient-dev"
+            data-hero-ambient-dev-selector
+            role="group"
+            aria-label="Selector temporal de ambiente del hero (solo desarrollo)"
+        >
+            <span class="hero-ambient-dev__label">Ambiente (Dev)</span>
+            <button
+                type="button"
+                class="hero-ambient-dev__btn"
+                :class="{ 'is-active': ambientMode === 'auto' }"
+                :aria-pressed="(ambientMode === 'auto').toString()"
+                @click="setAmbientMode('auto')"
+            >
+                Auto
+            </button>
+            <button
+                type="button"
+                class="hero-ambient-dev__btn"
+                :class="{ 'is-active': ambientMode === 'day' }"
+                :aria-pressed="(ambientMode === 'day').toString()"
+                @click="setAmbientMode('day')"
+            >
+                Día
+            </button>
+            <button
+                type="button"
+                class="hero-ambient-dev__btn"
+                :class="{ 'is-active': ambientMode === 'transition' }"
+                :aria-pressed="(ambientMode === 'transition').toString()"
+                @click="setAmbientMode('transition')"
+            >
+                Transición
+            </button>
+            <button
+                type="button"
+                class="hero-ambient-dev__btn"
+                :class="{ 'is-active': ambientMode === 'night' }"
+                :aria-pressed="(ambientMode === 'night').toString()"
+                @click="setAmbientMode('night')"
+            >
+                Noche
             </button>
         </div>
     @endif
