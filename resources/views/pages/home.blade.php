@@ -19,9 +19,16 @@
         $ui = $themeAppearance['ui_texts'];
     @endphp
 
-    <x-sections.hero-rocks :slides="$themeAppearance['hero_slides']" :auto-slides="$heroAutoSlides ?? []" :interval="$themeAppearance['hero_slides_interval']" :transition="$themeAppearance['hero_slides_transition']" :daily-tribute="$christmasGallery['current'] ?? null" />
+    @php
+        $hasChristmasStrip = ! empty($christmasGallery['items'] ?? []);
+    @endphp
+    <div class="{{ $hasChristmasStrip ? 'christmas-hero-stage' : '' }}">
+        <div class="{{ $hasChristmasStrip ? 'christmas-hero-stage__hero min-w-0' : '' }}">
+            <x-sections.hero-rocks :slides="$themeAppearance['hero_slides']" :auto-slides="$heroAutoSlides ?? []" :interval="$themeAppearance['hero_slides_interval']" :transition="$themeAppearance['hero_slides_transition']" :daily-tribute="$christmasGallery['current'] ?? null" />
+        </div>
 
-    <x-home.christmas-gallery :snapshot="$christmasGallery ?? ['items' => [], 'current' => null, 'refresh_after_ms' => 60000]" />
+        <x-home.christmas-gallery :snapshot="$christmasGallery ?? ['items' => [], 'current' => null, 'refresh_after_ms' => 60000]" />
+    </div>
 
     <x-home.headline-ticker :ticker="$headlineTicker" />
 

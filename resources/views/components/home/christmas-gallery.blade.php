@@ -1,37 +1,73 @@
 @props(['snapshot'])
 
-<section id="navidad-con-actitud" class="christmas-gallery border-y border-base-300 bg-base-200 text-base-content"
+<section id="navidad-con-actitud" class="christmas-gallery christmas-hero-stage__rail border-y border-base-300 bg-base-200 text-base-content xl:border-y-0 xl:border-r"
     x-data="christmasGallery(@js($snapshot), @js(route('christmas.state')))"
     x-show="items.length > 0" @if(empty($snapshot['items'])) style="display: none" @endif
+    @keydown.escape.window="hidePreview(true)"
     aria-labelledby="christmas-gallery-title">
-    <div class="mx-auto max-w-[1200px] px-6 py-5">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <h2 id="christmas-gallery-title" class="font-display text-lg">Navidad con actitud</h2>
-            <div class="flex items-center gap-2" x-show="items.length > 1" x-cloak>
+    <div class="christmas-gallery-inner mx-auto max-w-[1200px] px-4 sm:px-6 py-3 xl:flex xl:h-full xl:max-w-none xl:flex-col xl:items-center xl:justify-center xl:px-2.5 xl:py-4">
+        <div class="relative mb-2 flex flex-wrap items-center justify-center gap-2 xl:mb-3 xl:w-full xl:flex-col">
+            <h2 id="christmas-gallery-title" class="font-display text-base uppercase tracking-[0.08em] text-center xl:text-xs xl:leading-snug xl:tracking-[0.14em]">Navidad con actitud</h2>
+            <div class="flex items-center gap-1.5 sm:absolute sm:right-0 xl:static xl:mt-1" x-show="items.length > 1 && hasOverflow" x-cloak>
                 <x-button type="button" appearance="ghost" size="xs" @click="scroll(-1)" aria-label="Ver homenajes anteriores">Anterior</x-button>
                 <x-button type="button" appearance="ghost" size="xs" @click="scroll(1)" aria-label="Ver siguientes homenajes">Siguiente</x-button>
             </div>
         </div>
-        <div class="christmas-gallery-strip flex gap-3 overflow-x-auto pb-2" x-ref="strip">
-            <template x-for="item in items" :key="item.id">
-                <a :href="item.url" @click.prevent="show(item, $event.currentTarget)"
-                    class="christmas-gallery-item block shrink-0 rounded-[var(--radius-box)] focus-visible:outline-2 focus-visible:outline-primary"
-                    :aria-label="'Ampliar homenaje a ' + item.artist + ', ' + item.date_label">
-                    <img :src="item.thumbnail" :alt="item.artist" width="224" height="126" loading="lazy" decoding="async"
-                        class="aspect-video w-40 rounded-[var(--radius-box)] object-contain bg-base-300">
-                    <span class="mt-2 block text-sm font-semibold" x-text="item.artist"></span>
-                    <span class="block text-xs" x-text="item.date_label + (item.is_today ? ' · Hoy' : '')"></span>
-                </a>
-            </template>
+
+        <div class="christmas-gallery-strip overflow-x-auto pb-1 xl:w-full xl:overflow-x-hidden xl:overflow-y-auto xl:pb-0" x-ref="strip" @scroll.passive="hidePreview(true)">
+            <div class="christmas-gallery-track flex w-max min-w-full items-start justify-center gap-3 xl:w-full xl:min-w-0 xl:flex-col xl:items-center xl:gap-3">
+                <template x-for="item in items" :key="item.id">
+                    <a :href="item.url"
+                        @click.prevent="show(item, $event.currentTarget)"
+                        @mouseenter="openPreview(item, $event.currentTarget)"
+                        @mouseleave="scheduleHidePreview()"
+                        @focus="openPreview(item, $event.currentTarget)"
+                        @blur="scheduleHidePreview()"
+                        class="christmas-gallery-item group block w-[108px] shrink-0 rounded-[var(--radius-box)] text-center focus-visible:outline-2 focus-visible:outline-primary"
+                        :aria-label="'Ampliar homenaje a ' + item.artist + ', ' + item.date_label">
+                        <span class="mx-auto block w-[104px] overflow-hidden rounded-[var(--radius-box)] border border-base-300 bg-base-300 transition-colors group-hover:border-primary/70 group-focus-visible:border-primary">
+                            <img :src="item.thumbnail" :alt="item.artist" width="104" height="59" loading="lazy" decoding="async"
+                                class="block aspect-video w-[104px] object-contain">
+                        </span>
+                        <span class="mt-1 block text-xs font-semibold leading-tight" x-text="item.artist"></span>
+                        <span class="block text-[10px] leading-tight text-base-content/75" x-text="item.date_label + (item.is_today ? ' · Hoy' : '')"></span>
+                    </a>
+                </template>
+            </div>
         </div>
+
         <noscript>
-            <div class="flex flex-wrap gap-4">
+            <div class="flex flex-wrap justify-center gap-4 text-center">
                 @foreach ($snapshot['items'] as $item)
                     <a href="{{ $item['url'] }}" class="text-primary underline">{{ $item['artist'] }} · {{ $item['date_label'] }}</a>
                 @endforeach
             </div>
         </noscript>
     </div>
+
+    {{-- Previsualización flotante en escritorio (hover / foco), fuera del contenedor deslizable para evitar recortes --}}
+    <div x-ref="preview"
+        x-show="previewItem !== null"
+        x-cloak
+        @mouseenter="cancelHidePreview()"
+        @mouseleave="scheduleHidePreview()"
+        :class="previewVisible ? 'is-visible' : ''"
+        :style="`left: ${previewX}px; top: ${previewY}px;`"
+        class="christmas-preview-popover fixed z-50 w-[340px] max-w-[calc(100vw-24px)] rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-2 text-base-content"
+        role="tooltip"
+        aria-live="polite">
+        <template x-if="previewItem">
+            <div class="text-center">
+                <div class="overflow-hidden rounded-[var(--radius-box)] bg-base-300">
+                    <img :src="previewItem.image" :alt="'Vista previa ilustrada de ' + previewItem.artist" width="340" height="191" decoding="async"
+                        class="block aspect-video w-full object-contain">
+                </div>
+                <p class="mt-1.5 text-xs font-semibold leading-tight" x-text="previewItem.artist"></p>
+                <p class="text-[11px] leading-tight text-base-content/75" x-text="previewItem.date_label + (previewItem.is_today ? ' · Hoy' : '')"></p>
+            </div>
+        </template>
+    </div>
+
     <dialog x-ref="dialog" @close="closed()" @click="if ($event.target === $refs.dialog) close()"
         @keydown.right.prevent="step(1)" @keydown.left.prevent="step(-1)"
         class="christmas-tribute-dialog rounded-[var(--radius-box)] border border-base-300 bg-base-100 p-4 text-base-content"

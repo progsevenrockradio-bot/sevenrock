@@ -351,4 +351,70 @@ class HeroSequenceTest extends TestCase
         $this->assertStringContainsString('Atardecer', $prodHtml);
         $this->assertStringContainsString('Ambiente nocturno', $prodHtml);
     }
+
+    public function test_hero_retires_generic_guitarist_slide_and_splits_group_headings_without_duplication(): void
+    {
+        $slides = [
+            ['image' => 'assets/lucille/audience_opt.jpg', 'role' => 'opening', 'media_type' => 'image', 'duration_seconds' => 10],
+            ['image' => 'assets/lucille/live-slider-bg.jpg', 'role' => 'closing', 'media_type' => 'image', 'duration_seconds' => 10],
+        ];
+
+        $makeCard = static fn (string $title): array => [
+            'image' => 'https://example.com/card.jpg',
+            'object_position' => '50% 8%',
+            'title' => $title,
+            'subtitle' => '',
+            'schedule' => '',
+            'badge' => 'Destacado',
+            'url' => 'https://example.com/item',
+            'external' => false,
+            'action_label' => 'Ver',
+            'is_main' => true,
+            'tilt' => -2.0,
+        ];
+
+        $autoSlides = [
+            [
+                'type' => 'group-cards',
+                'group' => 'news',
+                'label' => 'Noticias Rock',
+                'cards' => [$makeCard('Noticia demo')],
+            ],
+            [
+                'type' => 'group-cards',
+                'group' => 'programs',
+                'label' => 'Programas',
+                'cards' => [$makeCard('Programa demo')],
+            ],
+        ];
+
+        $html = view('components.sections.hero-rocks', [
+            'slides' => $slides,
+            'autoSlides' => $autoSlides,
+            'interval' => 5000,
+            'transition' => 'slide',
+            'dailyTribute' => [
+                'id' => 'lemmy-2026',
+                'artist' => 'Lemmy Kilmister',
+                'date_label' => '2 de diciembre',
+                'image' => 'https://example.com/lemmy.webp',
+                'url' => 'https://example.com/navidad/lemmy-2026',
+            ],
+        ])->render();
+
+        // Retira la fotografía genérica del guitarrista sin sustituirla por otra
+        $this->assertStringNotContainsString('audience_opt.jpg', $html);
+        $this->assertStringContainsString('lemmy.webp', $html);
+        $this->assertStringContainsString('live-slider-bg.jpg', $html);
+
+        // Encabezado de 2 palabras sin repetición: sr-only completo + NOTICIAS (rojo) + ROCK (blanco)
+        $this->assertStringContainsString('<span class="sr-only">Noticias Rock</span>', $html);
+        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*Noticias\s*<\/span>/', $html);
+        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*Rock\s*<\/span>/', $html);
+
+        // Encabezado de 1 palabra sin duplicar letras ni separación audible: sr-only completo + Prog + ramas
+        $this->assertStringContainsString('<span class="sr-only">Programas</span>', $html);
+        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*Prog\s*<\/span>/', $html);
+        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*ramas\s*<\/span>/', $html);
+    }
 }

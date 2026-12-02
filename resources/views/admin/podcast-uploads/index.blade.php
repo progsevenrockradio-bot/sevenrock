@@ -32,22 +32,24 @@
     {{-- Cabecera estilizada, compacta y moderna --}}
     <div x-data="{ helpOpen: false, externalPanelOpen: @js((bool) request()->boolean('external_panel')) }">
     <header class="rounded-2xl border border-white/5 bg-[#101012] p-5 sm:p-6 shadow-xl">
-        <div class="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-                <div class="flex items-center gap-2 text-xs font-medium text-gray-400">
-                    <span>Panel de control</span>
-                    <span class="text-gray-600">/</span>
-                    <span class="text-[#c32720]">Emisiones</span>
+        <div class="flex flex-col gap-4">
+            <div class="flex flex-col gap-2 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2 text-xs font-medium text-gray-400">
+                        <span>Panel de control</span>
+                        <span class="text-gray-600">/</span>
+                        <span class="text-[#c32720]">Emisiones</span>
+                    </div>
+                    <h1 class="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-wide uppercase text-white">
+                        Emisiones y Podcasts
+                    </h1>
                 </div>
-                <h1 class="mt-1 font-display text-2xl sm:text-3xl font-bold tracking-wide uppercase text-white">
-                    Emisiones y Podcasts
-                </h1>
-                <p class="mt-1 max-w-2xl text-xs sm:text-sm text-gray-400 font-sans">
+                <p class="max-w-xl text-xs sm:text-sm text-gray-400 font-sans lg:text-right">
                     Sube episodios, distribuye a RadioBOSS y sincroniza con Archive.org en un flujo unificado.
                 </p>
             </div>
 
-            <div class="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div class="flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-4">
                 <a
                     href="{{ route('admin.podcast-uploads.deliveries.index') }}"
                     class="h-9 px-3.5 rounded-lg border border-[#c32720]/40 bg-[#c32720]/15 text-xs font-semibold text-white hover:bg-[#c32720]/25 transition-colors inline-flex items-center gap-1.5"

@@ -281,12 +281,15 @@
 
                 <div class="grid gap-4 md:grid-cols-2">
                     <div>
-                        <label class="mb-1 block text-xs uppercase tracking-[.15em] text-[#9a9a9a]">Estado de inclusión en programación RadioBOSS</label>
+                        <label class="mb-1 block text-xs uppercase tracking-[.15em] text-[#9a9a9a]">Confirmación administrativa de programación</label>
                         <select name="schedule_inclusion_status" class="lucille-product-field lucille-select-field w-full">
-                            <option value="pending_schedule" @selected(($radioProgram->schedule_inclusion_status ?? 'pending_schedule') === 'pending_schedule')>Pendiente de inclusión en parrilla</option>
-                            <option value="scheduled_in_radioboss" @selected(($radioProgram->schedule_inclusion_status ?? '') === 'scheduled_in_radioboss')>Incluido en programación de RadioBOSS</option>
-                            <option value="manual_schedule_required" @selected(($radioProgram->schedule_inclusion_status ?? '') === 'manual_schedule_required')>Requiere ajuste manual de horario</option>
+                            <option value="pending_schedule" @selected(($radioProgram->schedule_inclusion_status ?? 'pending_schedule') === 'pending_schedule')>Pendiente de confirmar en parrilla</option>
+                            <option value="scheduled_in_radioboss" @selected(($radioProgram->schedule_inclusion_status ?? '') === 'scheduled_in_radioboss')>Confirmado en programación de RadioBOSS</option>
+                            <option value="manual_schedule_required" @selected(($radioProgram->schedule_inclusion_status ?? '') === 'manual_schedule_required')>Requiere ajuste manual de horario en RadioBOSS</option>
                         </select>
+                        <p class="mt-1 text-[11px] text-[#8f8f99]">
+                            Solo registra tu confirmación manual en esta ficha. Guardar aquí <strong>no programa ni modifica horarios automáticamente en RadioBOSS</strong>.
+                        </p>
                     </div>
                     <div>
                         <label class="mb-1 block text-xs uppercase tracking-[.15em] text-[#9a9a9a]">Número de episodio</label>
@@ -427,23 +430,63 @@
     </section>
 
     {{-- APROBACIÓN EDITORIAL Y BORRADOR SOCIAL SEPARADO --}}
+    @php
+        $currentEditorialVersion = (int) ($radioProgram->editorial_version ?: 1);
+        $isCurrentVersionApproved = $radioProgram->isApproved();
+        $isEpisodeCancelled = $radioProgram->isCancelled();
+    @endphp
     <section class="grid gap-6 md:grid-cols-2">
         <div class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-4">
-            <h2 class="font-display text-base uppercase tracking-[.12em] text-[#dcdcdc]">Aprobación Editorial</h2>
-            <p class="text-xs text-[#9a9a9a]">
-                Al aprobar esta versión (v{{ (int) ($radioProgram->editorial_version ?: 1) }}), se autoriza la generación del MP3 definitivo en R2 y su distribución a RadioBOSS. No realiza publicaciones en redes sociales.
-            </p>
-            <form action="{{ route('admin.podcast-uploads.editorial.approve', $radioProgram) }}" method="POST">
-                @csrf
-                <input type="hidden" name="version" value="{{ (int) ($radioProgram->editorial_version ?: 1) }}">
-                <input type="hidden" name="vtoken" value="{{ $radioProgram->editorial_version_token }}">
-                @if (!empty($radiobossAnalysis['confirmed_filename']))
-                    <input type="hidden" name="radioboss_custom_filename" value="{{ $radiobossAnalysis['confirmed_filename'] }}">
-                @elseif (!empty($radiobossAnalysis['safe_proposal']) && !empty($radiobossAnalysis['needs_confirmation']))
-                    <input type="hidden" name="radioboss_custom_filename" value="{{ $radiobossAnalysis['safe_proposal'] }}">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <h2 class="font-display text-base uppercase tracking-[.12em] text-[#dcdcdc]">Aprobación Editorial</h2>
+                @if ($isEpisodeCancelled)
+                    <span class="inline-flex items-center gap-1.5 rounded border border-white/15 bg-white/5 px-2.5 py-0.5 text-[11px] font-semibold text-gray-300">
+                        Episodio cancelado
+                    </span>
+                @elseif ($isCurrentVersionApproved)
+                    <span class="inline-flex items-center gap-1.5 rounded border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-300">
+                        <span class="h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
+                        Versión v{{ $currentEditorialVersion }} ya aprobada
+                    </span>
+                @else
+                    <span class="inline-flex items-center gap-1.5 rounded border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300">
+                        Pendiente de aprobación
+                    </span>
                 @endif
-                <button type="submit" class="lucille-button-solid">Aprobar Episodio (v{{ (int) ($radioProgram->editorial_version ?: 1) }})</button>
-            </form>
+            </div>
+
+            @if ($isEpisodeCancelled)
+                <p class="text-xs text-[#9a9a9a]">
+                    Este episodio está cancelado y no admite aprobación editorial ni distribución.
+                </p>
+            @elseif ($isCurrentVersionApproved)
+                <div class="rounded border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 space-y-1">
+                    <p class="font-semibold">
+                        La versión actual (v{{ $currentEditorialVersion }}) ya cuenta con aprobación editorial.
+                    </p>
+                    <p class="text-emerald-200/80">
+                        @if ($radioProgram->editorial_approved_at)
+                            Aprobada el {{ $radioProgram->editorial_approved_at->format('d/m/Y H:i') }}@if ($radioProgram->editorialApprover?->name) por {{ $radioProgram->editorialApprover->name }}@endif.
+                        @endif
+                        No requiere volver a aprobarse; el procesamiento, la entrega FTP y la programación en RadioBOSS siguen sus estados independientes indicados arriba.
+                    </p>
+                </div>
+            @else
+                <p class="text-xs text-[#9a9a9a]">
+                    Al aprobar esta versión (v{{ $currentEditorialVersion }}), se autoriza la generación del MP3 definitivo en R2 y su distribución a RadioBOSS. No realiza publicaciones en redes sociales ni programa automáticamente el horario en RadioBOSS.
+                </p>
+                <form action="{{ route('admin.podcast-uploads.editorial.approve', $radioProgram) }}" method="POST">
+                    @csrf
+                    <input type="hidden" name="version" value="{{ $currentEditorialVersion }}">
+                    <input type="hidden" name="vtoken" value="{{ $radioProgram->editorial_version_token }}">
+                    @if (!empty($radiobossAnalysis['confirmed_filename']))
+                        <input type="hidden" name="radioboss_custom_filename" value="{{ $radiobossAnalysis['confirmed_filename'] }}">
+                    @elseif (!empty($radiobossAnalysis['safe_proposal']) && !empty($radiobossAnalysis['needs_confirmation']))
+                        <input type="hidden" name="radioboss_custom_filename" value="{{ $radiobossAnalysis['safe_proposal'] }}">
+                    @endif
+                    <button type="submit" class="lucille-button-solid">Aprobar Episodio (v{{ $currentEditorialVersion }})</button>
+                </form>
+            @endif
         </div>
 
         <div class="border border-[#2b2b2b] bg-[#101012] p-6 space-y-4">

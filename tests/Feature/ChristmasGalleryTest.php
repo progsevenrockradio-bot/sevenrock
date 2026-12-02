@@ -111,5 +111,9 @@ class ChristmasGalleryTest extends TestCase
         $this->assertStringContainsString('<dialog', $html);
         $this->assertStringContainsString('<noscript>', $html);
         $this->assertStringContainsString('christmas-dialog-title', $html);
+        $this->assertStringContainsString('w-[104px]', $html);
+        $this->assertStringContainsString('christmas-preview-popover', $html);
+        $this->assertStringContainsString('w-[340px]', $html);
+        $this->assertStringContainsString('@keydown.escape.window="hidePreview(true)"', $html);
     }
 }

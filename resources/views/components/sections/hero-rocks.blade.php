@@ -4,8 +4,29 @@
     $showAmbientDevControls = $ambientDevControls !== null
         ? (bool) $ambientDevControls
         : ! app()->environment('production');
+    $isRetiredHeroImage = static function (?string $img): bool {
+        $normalized = strtolower(trim((string) $img));
+        if ($normalized === '') {
+            return false;
+        }
+        $path = parse_url($normalized, PHP_URL_PATH) ?: $normalized;
+
+        return str_ends_with($path, 'audience_opt.jpg');
+    };
+
     $rawSlides = is_array($slides)
-        ? array_values(array_filter($slides, fn ($s) => ! empty($s['image'] ?? null) || (($s['media_type'] ?? 'image') === 'video' && ! empty($s['video_url'] ?? null))))
+        ? array_values(array_filter($slides, static function ($s) use ($isRetiredHeroImage): bool {
+            if (! is_array($s)) {
+                return false;
+            }
+            $isVideo = ($s['media_type'] ?? 'image') === 'video' && ! empty($s['video_url'] ?? null);
+            $img = (string) ($s['image'] ?? '');
+            if (! $isVideo && $isRetiredHeroImage($img)) {
+                return false;
+            }
+
+            return $img !== '' || $isVideo;
+        }))
         : [];
     $autoSlides = is_array($autoSlides) ? array_values($autoSlides) : [];
 
@@ -85,16 +106,30 @@
         ];
     };
 
-    // Build exact sequence: Opening (10s) -> Groups (5s each) -> Closing (10s)
+    // Build exact sequence: Opening (10s) -> Groups (5s each) -> Closing (10s if distinct seasonal slide exists)
     $sequence = [];
 
     if (! empty($autoSlides)) {
         $openingRaw = collect($rawSlides)->first(fn ($s) => ($s['role'] ?? '') === 'opening')
-            ?? ($rawSlides[0] ?? ['image' => $fallbackImage]);
+            ?? ($rawSlides[0] ?? null);
         $closingRaw = collect($rawSlides)->first(fn ($s) => ($s['role'] ?? '') === 'closing')
-            ?? ($rawSlides[1] ?? $rawSlides[0] ?? ['image' => $fallbackImage]);
+            ?? ($dailyTribute ? ($rawSlides[0] ?? null) : ($rawSlides[1] ?? null));
 
-        $sequence[] = $normalizeSeasonal($openingRaw, 'opening');
+        if ($dailyTribute) {
+            $sequence[] = [
+                'type' => 'seasonal',
+                'role' => 'opening',
+                'label' => $dailyTribute['artist'].' · '.$dailyTribute['date_label'],
+                'media_type' => 'image',
+                'image' => $dailyTribute['image'],
+                'video_url' => '',
+                'youtube_id' => null,
+                'action_url' => $dailyTribute['url'],
+                'duration_ms' => 10000,
+            ];
+        } elseif ($openingRaw !== null) {
+            $sequence[] = $normalizeSeasonal($openingRaw, 'opening');
+        }
 
         foreach ($autoSlides as $groupSlide) {
             $cards = $groupSlide['cards'] ?? [];
@@ -110,24 +145,35 @@
             ];
         }
 
-        $sequence[] = $normalizeSeasonal($closingRaw, 'closing');
+        if ($closingRaw !== null) {
+            $sequence[] = $normalizeSeasonal($closingRaw, 'closing');
+        }
     } else {
+        if ($dailyTribute) {
+            $sequence[] = [
+                'type' => 'seasonal',
+                'role' => 'opening',
+                'label' => $dailyTribute['artist'].' · '.$dailyTribute['date_label'],
+                'media_type' => 'image',
+                'image' => $dailyTribute['image'],
+                'video_url' => '',
+                'youtube_id' => null,
+                'action_url' => $dailyTribute['url'],
+                'duration_ms' => 10000,
+            ];
+        }
         foreach ($rawSlides as $idx => $s) {
-            $role = ($s['role'] ?? '') ?: ($idx === count($rawSlides) - 1 && $idx > 0 ? 'closing' : 'opening');
+            if ($dailyTribute && $idx === 0 && ($s['role'] ?? '') === 'opening') {
+                continue;
+            }
+            $role = ($s['role'] ?? '') ?: ($idx === count($rawSlides) - 1 && ($idx > 0 || $dailyTribute) ? 'closing' : 'opening');
             $sequence[] = $normalizeSeasonal($s, $role);
         }
     }
 
-    // Replace only the opening at render time; never modify saved theme slides.
-    $normalOpening = $sequence[0] ?? null;
-    if ($dailyTribute && $normalOpening && $normalOpening['type'] === 'seasonal') {
-        $sequence[0] = array_replace($normalOpening, [
-            'image' => $dailyTribute['image'],
-            'label' => $dailyTribute['artist'].' · '.$dailyTribute['date_label'],
-            'media_type' => 'image', 'video_url' => '', 'youtube_id' => null,
-            'action_url' => $dailyTribute['url'], 'duration_ms' => 10000,
-        ]);
-    }
+    $normalOpening = ($openingRaw ?? null) !== null
+        ? $normalizeSeasonal($openingRaw, 'opening')
+        : ($sequence[0] ?? ['action_url' => '#navidad-con-actitud', 'label' => 'Seven Rock Radio']);
     $totalSlideCount = count($sequence);
     $durations = array_map(static fn (array $s): int => (int) ($s['duration_ms'] ?? 5000), $sequence);
     $slideKinds = array_map(static fn (array $s): string => $s['type'] === 'seasonal' ? 'seasonal' : 'group', $sequence);
@@ -604,13 +650,32 @@
                     :inert="active !== {{ $index }}"
                 >
                     <div class="relative z-20 mx-auto flex h-full w-full max-w-[1260px] flex-col justify-center px-3 sm:px-6 pt-24 pb-16 sm:pt-28 md:pt-28 md:pb-20">
-                        {{-- Encabezado del grupo (siempre debajo de la barra de navegación) --}}
+                        {{-- Encabezado del grupo sin repetición ni separación audible (siempre debajo de la barra de navegación) --}}
+                        @php
+                            $groupLabel = trim((string) ($slide['label'] ?? 'Destacados'));
+                            $groupWords = preg_split('/\s+/u', $groupLabel, -1, PREG_SPLIT_NO_EMPTY) ?: [$groupLabel];
+                            if (count($groupWords) >= 2) {
+                                $groupTopPart = $groupWords[0];
+                                $groupBottomPart = implode(' ', array_slice($groupWords, 1));
+                            } else {
+                                $singleWord = $groupWords[0] ?? $groupLabel;
+                                $wordLen = mb_strlen($singleWord);
+                                $splitAt = $wordLen > 1 ? max(1, (int) floor($wordLen / 2)) : $wordLen;
+                                $groupTopPart = mb_substr($singleWord, 0, $splitAt);
+                                $groupBottomPart = mb_substr($singleWord, $splitAt);
+                            }
+                        @endphp
                         <div class="mb-4 sm:mb-6 text-center">
-                            <span class="inline-block rounded bg-[#c32720]/90 px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-white shadow">
-                                {{ $slide['label'] }}
-                            </span>
-                            <h2 class="mt-1.5 font-display text-xl sm:text-2xl md:text-3xl uppercase tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
-                                {{ $slide['label'] }}
+                            <h2 class="inline-flex flex-col items-center">
+                                <span class="sr-only">{{ $groupLabel }}</span>
+                                <span aria-hidden="true" class="inline-block rounded bg-[#c32720]/90 px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-white shadow">
+                                    {{ $groupTopPart }}
+                                </span>
+                                @if ($groupBottomPart !== '')
+                                    <span aria-hidden="true" class="mt-1.5 font-display text-xl sm:text-2xl md:text-3xl uppercase tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
+                                        {{ $groupBottomPart }}
+                                    </span>
+                                @endif
                             </h2>
                         </div>
 

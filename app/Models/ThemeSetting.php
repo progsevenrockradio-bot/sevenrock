@@ -215,7 +215,6 @@ class ThemeSetting extends Model
             'hero_slide_primary_path' => 'assets/lucille/audience_opt.jpg',
             'hero_slide_secondary_path' => 'assets/lucille/live-slider-bg.jpg',
             'hero_slides' => [
-                ['image' => 'assets/lucille/audience_opt.jpg'],
                 ['image' => 'assets/lucille/live-slider-bg.jpg'],
             ],
             'hero_auto_slides' => true,
@@ -841,6 +840,19 @@ class ThemeSetting extends Model
             }
         }
 
+        $filtered = array_values(array_filter($slides, static function (mixed $slide): bool {
+            if (! is_array($slide)) {
+                return false;
+            }
+            $rawImage = strtolower(trim((string) ($slide['image'] ?? '')));
+            // Retirar la fotografía genérica habitual del guitarrista de la rotación del hero
+            if ($rawImage !== '' && str_ends_with(parse_url($rawImage, PHP_URL_PATH) ?: $rawImage, 'audience_opt.jpg')) {
+                return false;
+            }
+
+            return true;
+        }));
+
         return array_map(function (array $slide): array {
             $image = $slide['image'] ?? '';
             $slide['image'] = $image !== '' ? $this->resolveAsset($image, $image) : '';
@@ -849,7 +861,7 @@ class ThemeSetting extends Model
             }
 
             return $slide;
-        }, $slides);
+        }, $filtered);
     }
 
     public function getHeroVideoMediaUrlAttribute(): string

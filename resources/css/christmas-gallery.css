@@ -1,19 +1,102 @@
 @layer components {
-    .christmas-gallery-strip { scroll-snap-type: x proximity; scrollbar-width: thin; }
-    .christmas-gallery-item { scroll-snap-align: start; }
+    /* En escritorio amplio (>= 1280px), la galería navideña ocupa el lateral izquierdo
+       del hero, dejando libre la pestaña fija Social en el borde izquierdo y sin tapar
+       portadas, tarjetas, reloj ni controles del carrusel. En < 1280px permanece debajo. */
+    @media (min-width: 1280px) {
+        .christmas-hero-stage {
+            display: grid;
+            grid-template-columns: 168px minmax(0, 1fr);
+            align-items: stretch;
+            background: var(--color-base-200);
+        }
+
+        .christmas-hero-stage__rail {
+            order: 1;
+            padding-left: 2.5rem; /* Despeja la pestaña fija SOCIAL (~34px) del borde izquierdo */
+            padding-top: 5rem; /* Despeja la barra de navegación superpuesta */
+            padding-bottom: 1rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+
+        .christmas-hero-stage__hero {
+            order: 2;
+        }
+
+        .christmas-hero-stage__rail .christmas-gallery-strip {
+            scroll-snap-type: y proximity;
+            max-height: 520px;
+        }
+    }
+
+    .christmas-gallery-strip {
+        scroll-snap-type: x proximity;
+        scrollbar-width: thin;
+    }
+
+    .christmas-gallery-item {
+        scroll-snap-align: center;
+    }
+
+    .christmas-preview-popover {
+        opacity: 0;
+        transform: translate3d(0, 6px, 0) scale(0.98);
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.62);
+        transition: opacity 180ms ease, transform 180ms ease;
+        will-change: opacity, transform;
+    }
+
+    .christmas-preview-popover.is-visible {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale(1);
+    }
+
     .christmas-tribute-dialog {
         width: min(96vw, 1200px);
         max-height: 92dvh;
         overflow-y: auto;
         margin: auto;
     }
-    .christmas-tribute-dialog::backdrop { background: var(--modal-overlay-bg); }
-    .christmas-tribute-full { max-height: 68dvh; }
+
+    .christmas-tribute-dialog::backdrop {
+        background: var(--modal-overlay-bg);
+    }
+
+    .christmas-tribute-full {
+        max-height: 68dvh;
+    }
+
     /* A poster must stay whole. Do not duplicate it as a cropped backdrop on mobile. */
-    .hero-slide[data-christmas-opening] { background-image: none !important; }
-    .hero-slide[data-christmas-opening]::before { display: none; }
+    .hero-slide[data-christmas-opening] {
+        background-image: none !important;
+    }
+
+    .hero-slide[data-christmas-opening]::before {
+        display: none;
+    }
+
+    @media (hover: none), (pointer: coarse) {
+        .christmas-preview-popover {
+            display: none !important;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .christmas-preview-popover {
+            transition: none !important;
+            transform: none !important;
+        }
+    }
+
     @media (max-width: 767px) {
-        .christmas-tribute-dialog { width: 96vw; padding: 1rem; }
-        .christmas-tribute-full { max-height: 60dvh; }
+        .christmas-tribute-dialog {
+            width: 96vw;
+            padding: 1rem;
+        }
+
+        .christmas-tribute-full {
+            max-height: 60dvh;
+        }
     }
 }
