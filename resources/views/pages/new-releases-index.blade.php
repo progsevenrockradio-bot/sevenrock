@@ -21,8 +21,9 @@
                     @foreach($newReleases as $release)
                         @php
                             $releaseRevealText = \App\Models\Post::sanitizeExcerpt($release->description, null, 240);
+                            $hasReleaseReveal = (bool) (filled($release->cover_image_url) && $releaseRevealText !== '');
                         @endphp
-                        <div class="sevenrock-card-motion border border-[#2b2b2b] bg-[rgba(16,16,18,.8)] p-4 flex flex-col justify-between transition-colors duration-300 hover:border-[#c32720]/40 group rounded-[12px] shadow-lg">
+                        <div class="home-news-card {{ $hasReleaseReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion border border-[#2b2b2b] bg-[rgba(16,16,18,.8)] p-4 flex flex-col justify-between transition-colors duration-300 hover:border-[#c32720]/40 group rounded-[12px] shadow-lg">
                             <div>
                                 <!-- Portada -->
                                 <div class="sevenrock-card-motion-frame relative aspect-square overflow-hidden border border-[#2b2b2b] bg-[#111] rounded-[8px]">
@@ -52,7 +53,7 @@
                                 @endif
 
                                 @if($release->description)
-                                    <p class="mt-3 text-xs leading-5 text-[#7b7b7b] line-clamp-3 select-text">{{ strip_tags(str_replace(['\r\n', '\r', '\n'], ' ', $release->description ?? '')) }}</p>
+                                    <p class="home-news-card-excerpt-static mt-3 text-xs leading-5 text-[#7b7b7b] line-clamp-3 select-text">{{ strip_tags(str_replace(['\r\n', '\r', '\n'], ' ', $release->description ?? '')) }}</p>
                                 @endif
                             </div>
 

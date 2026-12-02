@@ -55,7 +55,7 @@ class SiteController extends Controller
             'album'          => $latestAlbum,
             'featuredVideos' => $featuredVideos,
             'galleryImages'   => $galleryImages,
-            'posts'           => $this->latestPosts($noticiasRock->pluck('id')->map(static fn ($id): int => (int) $id)->all()),
+            'posts'           => $this->latestPosts($noticiasRock),
             'noticiasRock'    => $noticiasRock,
             'efemerides'      => $efemerides,
             'newReleases'     => $newReleases,
@@ -136,14 +136,20 @@ class SiteController extends Controller
         $noticiasRock = $this->safeValue(
             function () {
                 $query = Post::query()
-                    ->with('taxonomies')
+                    ->with(['taxonomies', 'sanitizedMeta'])
                     ->published()
+                    ->fromDarthVader()
                     ->whereNotNull('published_at')
                     ->where('published_at', '<=', now())
                     ->where(function ($q) {
                         $q->whereJsonContains('categories', 'Noticias Rock')
                           ->orWhereHas('taxonomies', fn ($t) => $t->where('name', 'Noticias Rock'));
                     })
+                    ->where(function ($q): void {
+                        $q->whereNull('categories')
+                            ->orWhere('categories', 'not like', '%Hoy en el Rock%');
+                    })
+                    ->whereDoesntHave('taxonomies', fn ($t) => $t->where('name', 'Hoy en el Rock'))
                     ->where(function ($q): void {
                         $q->whereNull('content')->orWhere('content', 'not like', '%html,body,table%');
                     })
@@ -155,6 +161,12 @@ class SiteController extends Controller
                             });
                     });
 
+                if (Schema::hasTable('email_post_sanitized_meta')) {
+                    $query->whereDoesntHave('sanitizedMeta', function ($mq): void {
+                        $mq->where('element_id', 'like', '%-F%');
+                    });
+                }
+
                 if (Schema::hasColumn('posts', 'status')) {
                     $query->where(function ($q): void {
                         $q->whereNull('status')
@@ -162,11 +174,31 @@ class SiteController extends Controller
                     });
                 }
 
-                return $query
+                $candidates = $query
                     ->orderByDesc('published_at')
                     ->orderByDesc('id')
-                    ->take(4)
+                    ->take(15)
                     ->get();
+
+                $selected = collect();
+                $seenKeys = [];
+
+                foreach ($candidates as $post) {
+                    $storyKey = Post::normalizedStoryKey($post);
+                    if ($storyKey !== '' && isset($seenKeys[$storyKey])) {
+                        continue;
+                    }
+                    if ($storyKey !== '') {
+                        $seenKeys[$storyKey] = true;
+                    }
+                    $selected->push($post);
+
+                    if ($selected->count() >= 5) {
+                        break;
+                    }
+                }
+
+                return $selected;
             },
             collect()
         );
@@ -1494,14 +1526,39 @@ class SiteController extends Controller
      * @param  array<int, int>  $excludeIds
      * @return array<int, array<string, mixed>>
      */
-    private function latestPosts(array $excludeIds = []): array
+    private function latestPosts(\Illuminate\Support\Collection|array $upperBlockPosts = []): array
     {
         $version = $this->cacheVersion('posts');
-        $normalizedExclude = array_values(array_unique(array_filter(array_map('intval', $excludeIds))));
-        sort($normalizedExclude);
-        $excludeKey = $normalizedExclude !== [] ? md5(implode(',', $normalizedExclude)) : 'none';
+        $upperCollection = $upperBlockPosts instanceof \Illuminate\Support\Collection
+            ? $upperBlockPosts
+            : collect($upperBlockPosts);
 
-        return Cache::remember("site.home.latest_posts.v2.{$version}.{$excludeKey}", now()->addMinutes(10), function () use ($normalizedExclude): array {
+        $normalizedExclude = [];
+        $excludedStoryKeys = [];
+        $excludedSlugs = [];
+
+        foreach ($upperCollection as $item) {
+            if ($item instanceof Post) {
+                $normalizedExclude[] = (int) $item->id;
+                $slug = trim((string) $item->slug);
+                if ($slug !== '') {
+                    $excludedSlugs[strtolower($slug)] = true;
+                }
+                $storyKey = Post::normalizedStoryKey($item);
+                if ($storyKey !== '') {
+                    $excludedStoryKeys[$storyKey] = true;
+                }
+            } elseif (is_numeric($item)) {
+                $normalizedExclude[] = (int) $item;
+            }
+        }
+
+        $normalizedExclude = array_values(array_unique(array_filter($normalizedExclude)));
+        sort($normalizedExclude);
+        $excludeSignature = implode(',', $normalizedExclude) . '|' . implode('|', array_keys($excludedStoryKeys));
+        $excludeKey = $excludeSignature !== '|' ? md5($excludeSignature) : 'none';
+
+        return Cache::remember("site.home.latest_posts.v4.{$version}.{$excludeKey}", now()->addMinutes(10), function () use ($normalizedExclude, $excludedStoryKeys, $excludedSlugs): array {
             try {
                 if (! DB::connection()->getSchemaBuilder()->hasTable('posts')) {
                     return [];
@@ -1510,8 +1567,9 @@ class SiteController extends Controller
                 $hasStatus = Schema::hasColumn('posts', 'status');
 
                 $query = Post::query()
-                    ->with('taxonomies')
+                    ->with(['taxonomies', 'sanitizedMeta'])
                     ->published()
+                    ->fromApprovedPromotionalEmail()
                     ->whereNotNull('published_at')
                     ->where('published_at', '<=', now())
                     ->where(function ($q): void {
@@ -1541,11 +1599,37 @@ class SiteController extends Controller
                     $query->whereNotIn('id', $normalizedExclude);
                 }
 
-                return $query
+                $candidates = $query
                     ->orderByDesc('published_at')
                     ->orderByDesc('id')
-                    ->limit(3)
-                    ->get()
+                    ->limit(12)
+                    ->get();
+
+                $selected = collect();
+                $seenStoryKeys = $excludedStoryKeys;
+
+                foreach ($candidates as $post) {
+                    $slug = strtolower(trim((string) $post->slug));
+                    if ($slug !== '' && isset($excludedSlugs[$slug])) {
+                        continue;
+                    }
+
+                    $storyKey = Post::normalizedStoryKey($post);
+                    if ($storyKey !== '' && isset($seenStoryKeys[$storyKey])) {
+                        continue;
+                    }
+                    if ($storyKey !== '') {
+                        $seenStoryKeys[$storyKey] = true;
+                    }
+
+                    $selected->push($post);
+
+                    if ($selected->count() >= 3) {
+                        break;
+                    }
+                }
+
+                return $selected
                     ->map(static function (Post $post): array {
                         $publishedAt = $post->published_at;
                         $categories = $post->categoryNames();

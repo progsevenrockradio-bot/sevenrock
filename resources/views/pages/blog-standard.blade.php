@@ -45,8 +45,9 @@
                             {{-- Featured Hero Post Card --}}
                             @php
                                 $heroRevealText = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 280);
+                                $hasHeroReveal = (bool) ($image && $heroRevealText !== '');
                             @endphp
-                            <article class="sevenrock-card-motion blog-card-hero group">
+                            <article class="home-news-card {{ $hasHeroReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion blog-card-hero group">
                                 @if ($image)
                                     @php $objectPosition = \App\Models\Post::resolveObjectPosition($post); @endphp
                                     <div class="sevenrock-card-motion-frame relative hero-image-wrapper mb-6 md:mb-0 shrink-0 overflow-hidden rounded-xl border border-white/5 shadow-2xl aspect-video bg-[#0c0c0c]">
@@ -94,7 +95,7 @@
                                         </h2>
                                     </a>
 
-                                    <p class="mt-4 text-[#888] text-xs md:text-sm leading-relaxed line-clamp-3">
+                                    <p class="home-news-card-excerpt-static mt-4 text-[#888] text-xs md:text-sm leading-relaxed line-clamp-3">
                                         {{ $excerpt }}...
                                     </p>
 
@@ -162,8 +163,9 @@
                             {{-- Standard Post Card --}}
                             @php
                                 $cardRevealText = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 240);
+                                $hasCardReveal = (bool) ($image && $cardRevealText !== '');
                             @endphp
-                            <article class="sevenrock-card-motion blog-card-premium group">
+                            <article class="home-news-card {{ $hasCardReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion blog-card-premium group">
                                 @if ($image)
                                     <div class="sevenrock-card-motion-frame relative mb-5 overflow-hidden rounded-xl border border-white/5 aspect-video shrink-0 bg-[#0c0c0c]">
                                         <div class="sevenrock-card-motion-reveal" aria-hidden="true">
@@ -209,7 +211,7 @@
                                         </h3>
                                     </a>
 
-                                    <p class="mt-3 text-[#7b7b7b] text-xs leading-relaxed line-clamp-3 flex-1">
+                                    <p class="home-news-card-excerpt-static mt-3 text-[#7b7b7b] text-xs leading-relaxed line-clamp-3 flex-1">
                                         {{ $excerpt }}...
                                     </p>
 

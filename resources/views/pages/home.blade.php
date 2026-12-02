@@ -22,26 +22,35 @@
     <x-home.headline-ticker :ticker="$headlineTicker" />
 
     @if (!empty($noticiasRock) && $noticiasRock->count() > 0)
-    <x-sections.background-band class="home-section-texture home-section-gray">
+    @php
+        $primaryNoticias = $noticiasRock->take(3);
+        $secondaryNoticias = $noticiasRock->slice(3, 2)->values();
+    @endphp
+    <x-sections.background-band id="noticias-rock" class="home-section-texture home-section-gray">
         <div class="py-12 md:py-16">
             <x-ui.section-heading title="Noticias" accent="Rock" subtitle="Lo último en el mundo del rock y metal" />
-            
-            <div class="mx-auto max-w-[1200px] px-6 mt-8 md:mt-10">
-                <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-                    @foreach($noticiasRock as $post)
+
+            <div class="mx-auto max-w-[1200px] px-4 sm:px-6 mt-8 md:mt-10">
+                {{-- 3 tarjetas principales --}}
+                <div class="grid gap-6 grid-cols-1 md:grid-cols-3">
+                    @foreach($primaryNoticias as $post)
                         @php
                             $cleanExcerpt = $post->clean_excerpt;
-                            $extendedNewsExcerpt = \App\Models\Post::sanitizeExcerpt($post->excerpt, null, 240);
+                            $extendedNewsExcerpt = \App\Models\Post::sanitizeExcerpt($post->excerpt, $post->content, 240);
+                            $hasReveal = (bool) ($post->featured_image_url && ($extendedNewsExcerpt !== '' || $cleanExcerpt !== ''));
+                            $postUrl = route('posts.single', ['year' => $post->published_at->format('Y'), 'month' => $post->published_at->format('m'), 'day' => $post->published_at->format('d'), 'slug' => $post->slug]);
                         @endphp
-                        <div class="sevenrock-card-motion lucille-flat-surface p-4 flex flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group relative cursor-pointer">
-                            <a href="{{ route('posts.single', ['year' => $post->published_at->format('Y'), 'month' => $post->published_at->format('m'), 'day' => $post->published_at->format('d'), 'slug' => $post->slug]) }}" class="absolute inset-0 z-30" aria-label="Leer más sobre {{ $post->title }}"></a>
+                        <article class="home-news-card {{ $hasReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion lucille-flat-surface p-4 flex flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group relative cursor-pointer">
+                            <a href="{{ $postUrl }}" class="absolute inset-0 z-30" aria-label="Leer más sobre {{ $post->title }}"></a>
                             <div>
-                                <div class="sevenrock-card-motion-frame relative aspect-[4/3] overflow-hidden bg-lucille-surface border border-lucille-line/20">
+                                <div class="sevenrock-card-motion-frame relative aspect-[16/10] overflow-hidden bg-lucille-surface border border-lucille-line/20">
                                     @if ($post->featured_image_url)
-                                        <div class="sevenrock-card-motion-reveal" aria-hidden="true">
-                                            <span class="sevenrock-card-motion-reveal-label">{{ $post->published_at?->locale('es')->translatedFormat('d M, Y') ?: 'Noticias Rock' }}</span>
-                                            <p class="sevenrock-card-motion-reveal-text">{{ $extendedNewsExcerpt !== '' ? $extendedNewsExcerpt : $post->title }}</p>
-                                        </div>
+                                        @if ($hasReveal)
+                                            <div class="sevenrock-card-motion-reveal" aria-hidden="true">
+                                                <span class="sevenrock-card-motion-reveal-label">{{ $post->published_at?->locale('es')->translatedFormat('d M, Y') ?: 'Noticias Rock' }}</span>
+                                                <p class="sevenrock-card-motion-reveal-text">{{ $extendedNewsExcerpt !== '' ? $extendedNewsExcerpt : $cleanExcerpt }}</p>
+                                            </div>
+                                        @endif
                                         <img src="{{ $post->featured_image_url }}"
                                              alt="{{ $post->image_alt ?: $post->title }}"
                                              onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
@@ -70,22 +79,83 @@
                                         <x-luto :nombre="$post->en_memoria_nombre" />
                                     @endif
                                 </div>
-                                <h3 class="mt-4 font-display text-[15px] sm:text-[16px] uppercase tracking-[.08em] text-lucille-heading line-clamp-2 group-hover:text-lucille-accent transition-colors relative z-20">
+                                <h3 class="mt-4 font-display text-[16px] sm:text-[17px] uppercase tracking-[.07em] leading-snug text-lucille-heading line-clamp-2 group-hover:text-lucille-accent transition-colors relative z-20">
                                     {{ $post->title }}
                                 </h3>
                                 @if($post->published_at)
                                     <p class="text-[10px] uppercase tracking-[.12em] text-lucille-body mt-2 relative z-20">{{ $post->published_at->locale('es')->translatedFormat('d M, Y') }}</p>
                                 @endif
                                 @if($cleanExcerpt !== '')
-                                    <p class="mt-2.5 text-xs leading-5 text-lucille-body line-clamp-3 relative z-20">{{ $cleanExcerpt }}</p>
+                                    <p class="home-news-card-excerpt-static mt-2.5 text-xs leading-5 text-lucille-body line-clamp-3 relative z-20">{{ $cleanExcerpt }}</p>
                                 @endif
                             </div>
                             <div class="mt-4 border-t border-lucille-line/20 pt-3 text-right relative z-20">
                                 <span class="text-[11px] uppercase tracking-[.18em] text-lucille-heading group-hover:text-lucille-accent transition-colors">Leer más &rarr;</span>
                             </div>
-                        </div>
+                        </article>
                     @endforeach
                 </div>
+
+                {{-- 2 tarjetas compactas debajo --}}
+                @if ($secondaryNoticias->isNotEmpty())
+                    <div class="grid gap-5 grid-cols-1 md:grid-cols-2 mt-6">
+                        @foreach($secondaryNoticias as $post)
+                            @php
+                                $cleanExcerpt = $post->clean_excerpt;
+                                $extendedNewsExcerpt = \App\Models\Post::sanitizeExcerpt($post->excerpt, $post->content, 200);
+                                $hasReveal = (bool) ($post->featured_image_url && ($extendedNewsExcerpt !== '' || $cleanExcerpt !== ''));
+                                $postUrl = route('posts.single', ['year' => $post->published_at->format('Y'), 'month' => $post->published_at->format('m'), 'day' => $post->published_at->format('d'), 'slug' => $post->slug]);
+                            @endphp
+                            <article class="home-news-card home-news-card--compact {{ $hasReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion lucille-flat-surface p-3.5 sm:p-4 grid grid-cols-1 sm:grid-cols-[200px_minmax(0,1fr)] gap-4 items-stretch transition-colors duration-200 hover:border-lucille-accent/40 group relative cursor-pointer">
+                                <a href="{{ $postUrl }}" class="absolute inset-0 z-30" aria-label="Leer más sobre {{ $post->title }}"></a>
+                                <div class="sevenrock-card-motion-frame relative aspect-[16/10] sm:aspect-auto sm:h-[148px] overflow-hidden bg-lucille-surface border border-lucille-line/20">
+                                    @if ($post->featured_image_url)
+                                        @if ($hasReveal)
+                                            <div class="sevenrock-card-motion-reveal sevenrock-card-motion-reveal--compact-news" aria-hidden="true">
+                                                <p class="sevenrock-card-motion-reveal-text">{{ $extendedNewsExcerpt !== '' ? $extendedNewsExcerpt : $cleanExcerpt }}</p>
+                                            </div>
+                                        @endif
+                                        <img src="{{ $post->featured_image_url }}"
+                                             alt="{{ $post->image_alt ?: $post->title }}"
+                                             onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                                             class="sevenrock-card-motion-media h-full w-full object-cover"
+                                             style="object-position: {{ $post->featuredImageObjectPosition() }};"
+                                             loading="lazy" decoding="async">
+                                        <div class="hidden h-full w-full flex-col items-center justify-center p-3 bg-lucille-surface text-center border border-lucille-line/20">
+                                            <span class="text-[9px] uppercase tracking-[.22em] text-lucille-accent font-bold">Seven Rock Radio</span>
+                                            <span class="mt-1 font-display text-xs uppercase tracking-wider text-lucille-heading line-clamp-2">{{ $post->title }}</span>
+                                        </div>
+                                    @else
+                                        <div class="h-full w-full flex flex-col items-center justify-center p-3 bg-lucille-surface text-center border border-lucille-line/20">
+                                            <span class="text-[9px] uppercase tracking-[.22em] text-lucille-accent font-bold">Seven Rock Radio</span>
+                                            <span class="mt-1 font-display text-xs uppercase tracking-wider text-lucille-heading line-clamp-2">{{ $post->title }}</span>
+                                        </div>
+                                    @endif
+                                    @if ($post->en_memoria)
+                                        <x-luto :nombre="$post->en_memoria_nombre" />
+                                    @endif
+                                </div>
+
+                                <div class="flex min-w-0 flex-col justify-between relative z-20">
+                                    <div>
+                                        @if($post->published_at)
+                                            <p class="text-[10px] uppercase tracking-[.12em] text-lucille-body">{{ $post->published_at->locale('es')->translatedFormat('d M, Y') }}</p>
+                                        @endif
+                                        <h3 class="mt-1.5 font-display text-[15px] sm:text-[16px] uppercase tracking-[.06em] leading-snug text-lucille-heading line-clamp-2 group-hover:text-lucille-accent transition-colors">
+                                            {{ $post->title }}
+                                        </h3>
+                                        @if($cleanExcerpt !== '')
+                                            <p class="home-news-card-excerpt-static mt-2 text-xs leading-5 text-lucille-body line-clamp-2">{{ $cleanExcerpt }}</p>
+                                        @endif
+                                    </div>
+                                    <div class="mt-3 border-t border-lucille-line/20 pt-2.5 text-right">
+                                        <span class="text-[11px] uppercase tracking-[.18em] text-lucille-heading group-hover:text-lucille-accent transition-colors">Leer más &rarr;</span>
+                                    </div>
+                                </div>
+                            </article>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </div>
     </x-sections.background-band>
@@ -434,6 +504,7 @@
                             $extendedRelDesc = \App\Models\Post::sanitizeExcerpt($release->description, null, 240);
                             $hasCover = filled($release->cover_image);
                             $coverUrl = $hasCover ? \App\Support\PublicMediaUrl::normalizePublicUrl($release->cover_image) : null;
+                            $hasReleaseReveal = (bool) ($hasCover && $coverUrl && ($extendedRelDesc !== '' || $cleanRelDesc !== ''));
                             $isFutureMusicalRelease = $release->released_at !== null && $release->released_at->isFuture();
                             $announcedDateLabel = $release->announced_at?->locale('es')->translatedFormat('j \d\e F \d\e Y');
                             $releaseDateLabel = $release->released_at?->locale('es')->translatedFormat('j \d\e F \d\e Y');
@@ -444,7 +515,7 @@
                                 || ($release->released_at && $effectivePublishedAt && $release->released_at->toDateString() !== $effectivePublishedAt->toDateString())
                             );
                         @endphp
-                        <article class="sevenrock-card-motion lucille-flat-surface p-4 flex h-full min-w-0 flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group">
+                        <article class="home-news-card {{ $hasReleaseReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion lucille-flat-surface p-4 flex h-full min-w-0 flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group">
                             <div class="min-w-0">
                                 {{-- Portada con enlace a la ficha y respaldo explícito (sin portada vs. imagen rota) --}}
                                 <a href="{{ $releaseUrl }}" class="sevenrock-card-motion-frame block relative aspect-square overflow-hidden bg-[#121215] border border-white/10" aria-label="Ver ficha de {{ $release->title }} de {{ $release->artist_name }}">
@@ -505,7 +576,7 @@
                                 </div>
 
                                 @if ($cleanRelDesc !== '')
-                                    <p class="mt-2.5 text-xs leading-5 text-gray-300/90 line-clamp-3 break-words">{{ $cleanRelDesc }}</p>
+                                    <p class="home-news-card-excerpt-static mt-2.5 text-xs leading-5 text-gray-300/90 line-clamp-3 break-words">{{ $cleanRelDesc }}</p>
                                 @endif
                             </div>
 
@@ -569,7 +640,7 @@
     <x-sections.video-feature :videos="$featuredVideos" :image="$themeAppearance['home_video_image_url']" />
 
     @if (!empty($posts))
-    <x-sections.background-band class="home-section-texture home-section-gray">
+    <x-sections.background-band id="ultimas-noticias-blog" class="home-section-texture home-section-gray">
         <div class="py-12 md:py-16">
             <x-ui.section-heading :title="$homeHeadings['latest_news']['title']" :accent="$homeHeadings['latest_news']['accent']" :subtitle="$homeHeadings['latest_news']['subtitle']" />
             <x-ui.post-grid :posts="$posts" />

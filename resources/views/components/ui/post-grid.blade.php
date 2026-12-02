@@ -16,8 +16,9 @@
                 : null;
             $cleanExcerpt = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 160);
             $extendedExcerpt = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 280);
+            $hasReveal = (bool) ($hasImage && $imageUrl && $extendedExcerpt !== '');
         @endphp
-        <article class="sevenrock-card-motion group flex h-full min-w-0 flex-col overflow-hidden border border-lucille-line/30 bg-[#121215] transition-colors duration-200 hover:border-lucille-accent/50">
+        <article class="home-news-card {{ $hasReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion group flex h-full min-w-0 flex-col overflow-hidden border border-lucille-line/30 bg-[#121215] transition-colors duration-200 hover:border-lucille-accent/50">
             {{-- Cabecera visual con alto contraste y respaldo explícito --}}
             <a href="{{ $url }}" class="sevenrock-card-motion-frame relative block aspect-[16/10] w-full overflow-hidden bg-[#0e0e11]" aria-label="Leer artículo: {{ $title }}">
                 @if ($hasImage && $imageUrl)
@@ -65,7 +66,7 @@
                 </h3>
 
                 @if ($cleanExcerpt !== '')
-                    <p class="mt-3 text-[13px] leading-relaxed text-gray-300 line-clamp-3 break-words">{{ $cleanExcerpt }}</p>
+                    <p class="home-news-card-excerpt-static mt-3 text-[13px] leading-relaxed text-gray-300 line-clamp-3 break-words">{{ $cleanExcerpt }}</p>
                 @endif
 
                 <div class="mt-auto pt-5">

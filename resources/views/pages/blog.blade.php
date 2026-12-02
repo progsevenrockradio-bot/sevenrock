@@ -27,8 +27,9 @@
                     @endphp
                     @php
                         $masonryRevealText = \App\Models\Post::sanitizeExcerpt(is_string($excerpt) ? $excerpt : null, is_array($excerpt) ? $excerpt : null, 240);
+                        $hasMasonryReveal = (bool) ($image && $masonryRevealText !== '');
                     @endphp
-                    <article class="sevenrock-card-motion lucille-masonry-card group relative overflow-hidden bg-[#121216] {{ $span }}">
+                    <article class="home-news-card {{ $hasMasonryReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion lucille-masonry-card group relative overflow-hidden bg-[#121216] {{ $span }}">
                         @if ($image)
                             <div class="sevenrock-card-motion-frame absolute inset-0 bg-[#121216]">
                                 <div class="sevenrock-card-motion-reveal" aria-hidden="true">
@@ -62,7 +63,7 @@
                                 <span class="content-reaction-count">♥ {{ (int) data_get($post, 'likes_count', 0) }}</span>
                                 <span class="text-xs uppercase tracking-[.18em] text-[#cbcbcb]/80">Me gusta</span>
                             </div>
-                            <p class="mt-4 line-clamp-3 text-[14px] leading-[26px] text-[#cbcbcb]">{{ $excerpt }}</p>
+                            <p class="home-news-card-excerpt-static mt-4 line-clamp-3 text-[14px] leading-[26px] text-[#cbcbcb]">{{ $excerpt }}</p>
                         </div>
                     </article>
                 @endforeach

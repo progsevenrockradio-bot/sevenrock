@@ -259,6 +259,9 @@ class ProcessIncomingEmails extends Command
 
                 Log::info("ProcessIncomingEmails [{$accountEmail}]: Contadores del día — Posts normales: {$postsCreatedToday}, Lanzamientos: {$releasesCreatedToday}.");
 
+                $promoPublishedSummary = [];
+                $promoPendingSummary = [];
+
                 foreach ($messages as $message) {
                     $messageId = (string) $message->getMessageId();
                     $cleanMessageId = trim($messageId, '<>');
@@ -1261,36 +1264,92 @@ class ProcessIncomingEmails extends Command
                         ]);
                         $this->syncTaxonomies($post, $categories);
 
-                        // Validación de seguridad centralizada previa (FASE 3)
-                        $safetyValidator = app(\App\Services\EmailSafetyValidator::class);
-                        $safetyResult = $safetyValidator->validatePost($post);
+                        // Evaluación determinista de calendario/embargo y política de publicación automática promocional
+                        $scheduleManager = app(\App\Services\ReleaseScheduleManager::class);
+                        $schedule = $scheduleManager->evaluateSchedule($subject, $body, now());
+                        $isEmbargoActive = (bool) ($schedule['is_embargo_active'] || ($pipelineResult['is_under_embargo'] ?? false));
+                        $embargoUntil = $schedule['embargo_until'] ?? ($pipelineResult['embargo_until'] ?? null);
+
+                        $promoPolicy = app(\App\Services\PromotionalAutoPublishPolicy::class);
+                        $policyDecision = $promoPolicy->evaluate($post, [
+                            'sender_email'      => (string) $senderEmail,
+                            'source'            => $sourceEntity,
+                            'is_spoofing'       => false,
+                            'is_embargo_active' => $isEmbargoActive,
+                            'embargo_until'     => $embargoUntil,
+                            'is_rectification'  => (bool) ($pipelineResult['is_rectification'] ?? false),
+                            'consistency'       => $pipelineResult['consistency'] ?? null,
+                            'editorial_warning' => $parsed['editorial_warning'] ?? null,
+                            'settings'          => $settings,
+                        ]);
+
+                        if ($policyDecision['can_auto_publish']) {
+                            $post->status = 'published';
+                            $post->is_published = true;
+                            $post->published_at = now();
+                            $post->save();
+                            $status = 'published';
+                        } else {
+                            $status = 'draft';
+                        }
+
+                        $editorialNotesParts = array_values(array_filter([
+                            $editorialNotes ?? null,
+                            $pipelineResult['stage1_facts']['editorial_notes'] ?? null,
+                            ! empty($policyDecision['advisories'])
+                                ? 'Recomendaciones informativas: ' . implode(' ; ', $policyDecision['advisories'])
+                                : null,
+                            ! $policyDecision['can_auto_publish'] && $policyDecision['required_action']
+                                ? 'Acción requerida: ' . $policyDecision['required_action']
+                                : null,
+                        ]));
 
                         try {
                             \App\Models\EmailPostSanitizedMeta::create([
                                 'post_id'                  => $post->id,
                                 'source_message_id'        => $messageId,
                                 'sender_email'             => $senderEmail,
+                                'source_subject'           => $subject,
                                 'received_at'              => now(),
-                                'musical_release_date'     => $schedule['musical_release_date'] ?? null,
-                                'embargo_until'            => $schedule['embargo_until'] ?? null,
-                                'publish_permitted_at'     => $schedule['publish_permitted_at'] ?? now(),
-                                'is_embargo_active'        => $schedule['is_embargo_active'] ?? false,
-                                'editorial_notes'          => $editorialNotes ?? null,
-                                'security_status'          => $safetyResult['is_safe'] ? 'passed' : 'needs_review',
-                                'incident_reason'          => ! empty($safetyResult['violations']) ? implode(' | ', $safetyResult['violations']) : null,
+                                'musical_release_date'     => $schedule['musical_release_date'] ?? ($pipelineResult['musical_release_date'] ?? null),
+                                'embargo_until'            => $embargoUntil,
+                                'publish_permitted_at'     => $schedule['publish_permitted_at'] ?? ($pipelineResult['publish_permitted_at'] ?? now()),
+                                'is_embargo_active'        => $isEmbargoActive,
+                                'editorial_notes'          => $editorialNotesParts !== [] ? implode(' | ', $editorialNotesParts) : null,
+                                'security_status'          => $policyDecision['security_status'],
+                                'incident_reason'          => $policyDecision['block_reason'],
                                 'superseded_by_message_id' => ! empty($rectification['target_post']) ? (string) $rectification['target_post']->id : null,
                             ]);
                         } catch (\Throwable $e) {
                             // Continuar con seguridad si la tabla aún no se ha migrado en producción
                         }
 
+                        if ($policyDecision['can_auto_publish']) {
+                            $promoPublishedSummary[] = [
+                                'id'     => $post->id,
+                                'title'  => $post->title,
+                                'url'    => $post->url,
+                                'source' => $policyDecision['source_name'],
+                            ];
+                        } else {
+                            $promoPendingSummary[] = [
+                                'id'     => $post->id,
+                                'title'  => $post->title,
+                                'reason' => (string) ($policyDecision['block_reason'] ?? 'Revisión editorial requerida'),
+                                'action' => $policyDecision['required_action'],
+                                'source' => $policyDecision['source_name'],
+                            ];
+                        }
+
                         if (! $isNoticiaRock) $postsCreatedToday++;
                         $this->info("[OK] Post creado en estado [{$status}]: ID {$post->id} — {$title}");
                         Log::info("ProcessIncomingEmails: Post creado exitosamente.", [
-                            'post_id'    => $post->id,
-                            'title'      => $title,
-                            'status'     => $status,
-                            'categories' => $categories,
+                            'post_id'         => $post->id,
+                            'title'           => $title,
+                            'status'          => $status,
+                            'security_status' => $policyDecision['security_status'],
+                            'block_reason'    => $policyDecision['block_reason'],
+                            'categories'      => $categories,
                         ]);
                     }
                 } elseif ($type === 'release') {
@@ -1502,6 +1561,14 @@ class ProcessIncomingEmails extends Command
                 }
             }
         }
+
+                if (! $isDryRun && ($promoPublishedSummary !== [] || $promoPendingSummary !== [])) {
+                    app(\App\Services\EditorialTelegramDigestService::class)->notifyPromotionalSummary([
+                        'run_key'   => 'imap:' . $accountEmail . ':' . now()->format('Y-m-d-H'),
+                        'published' => $promoPublishedSummary,
+                        'pending'   => $promoPendingSummary,
+                    ]);
+                }
 
             } catch (\Throwable $e) {
                 $accountError = $e->getMessage();

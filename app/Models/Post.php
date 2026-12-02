@@ -20,6 +20,71 @@ class Post extends Model
 
     public const DEFAULT_CARD_OBJECT_POSITION = '50% 8%';
 
+    public const DARTH_VADER_EMAIL = 'dark.vader.agent@gmail.com';
+
+    /**
+     * Direcciones internas del sistema que no representan remitentes promocionales externos.
+     *
+     * @var array<int, string>
+     */
+    public const INTERNAL_EDITORIAL_EMAILS = [
+        'editorial@sevenrockradio.com',
+        'prog.sevenrockradio@gmail.com',
+    ];
+
+    /**
+     * Dominios de correo técnicos, automatizados o no musicales excluidos de la
+     * regla de compatibilidad histórica del bloque promocional en portada.
+     *
+     * @var array<int, string>
+     */
+    public const HISTORICAL_EXCLUDED_SENDER_DOMAINS = [
+        'sevenrockradio.com',
+        'wpbeginner.com',
+        'archive.org',
+        'spotify.com',
+        'google.com',
+        'heygen.com',
+        'dropbox.com',
+        'ivoox.com',
+        'seochecklist.com',
+        'muvi.com',
+    ];
+
+    /**
+     * Patrones de prefijos o fragmentos en remitente que identifican envíos
+     * automatizados/sistema ajenos a prensa o promoción musical.
+     *
+     * @var array<int, string>
+     */
+    public const HISTORICAL_EXCLUDED_SENDER_PATTERNS = [
+        'noreply',
+        'no-reply',
+        'no_reply',
+        'support@',
+        'donations@',
+    ];
+
+    /**
+     * Prefijos de asunto/título que corresponden a respuestas, erratas o solicitudes
+     * internas y no a piezas editoriales publicables en portada.
+     *
+     * @var array<int, string>
+     */
+    public const HISTORICAL_EXCLUDED_TITLE_PREFIXES = [
+        're:',
+        'fwd:',
+        'fe de erratas',
+        '“fe de erratas”',
+        '"fe de erratas"',
+        'corrección:',
+        'correccion:',
+        'review request:',
+        'for airplay -',
+        'for your christmas playlists',
+        'for your promo consideration',
+    ];
+
     protected static function booted(): void
     {
         $bumpVersion = static function (): void {
@@ -485,6 +550,213 @@ class Post extends Model
     public function sanitizedMeta(): HasOne
     {
         return $this->hasOne(EmailPostSanitizedMeta::class, 'post_id');
+    }
+
+    /**
+     * Filtra publicaciones cuya procedencia verificada corresponde al agente Darth Vader
+     * (remitente directo, asunto con lote [DV-*] o metadatos sanitizados de Darth Vader).
+     */
+    public function scopeFromDarthVader(Builder $query): Builder
+    {
+        $table = $this->getTable();
+        $hasAuthorEmail = Schema::hasColumn($table, 'author_email');
+        $hasSourceSubject = Schema::hasColumn($table, 'source_subject');
+        $hasMetaTable = Schema::hasTable('email_post_sanitized_meta');
+
+        if (! $hasAuthorEmail && ! $hasSourceSubject && ! $hasMetaTable) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function (Builder $q) use ($table, $hasAuthorEmail, $hasSourceSubject, $hasMetaTable): void {
+            $applied = false;
+
+            if ($hasAuthorEmail) {
+                $q->whereRaw("LOWER({$table}.author_email) = ?", [self::DARTH_VADER_EMAIL]);
+                $applied = true;
+            }
+
+            if ($hasSourceSubject) {
+                $method = $applied ? 'orWhere' : 'where';
+                $q->{$method}("{$table}.source_subject", 'like', '[DV-%');
+                $applied = true;
+            }
+
+            if ($hasMetaTable) {
+                $method = $applied ? 'orWhereHas' : 'whereHas';
+                $q->{$method}('sanitizedMeta', function (Builder $metaQuery): void {
+                    $metaQuery->whereRaw('LOWER(sender_email) = ?', [self::DARTH_VADER_EMAIL])
+                        ->orWhere('batch_id', 'like', 'DV-%');
+                });
+            }
+        });
+    }
+
+    /**
+     * Filtra publicaciones elaboradas a partir de correos promocionales externos
+     * aptas para el bloque inferior de portada:
+     *
+     * Rama A (circuito moderno con `email_post_sanitized_meta`):
+     *   - Remitente externo válido (no Darth Vader ni direcciones internas)
+     *   - Lote no DV (`batch_id` nulo o distinto de `DV-*`)
+     *   - `security_status = 'passed'` (publicada automáticamente tras superar
+     *     comprobaciones o aprobada manualmente en bandeja editorial)
+     *   - Sin embargo activo
+     *
+     * Rama B (compatibilidad histórica para publicaciones legítimas previas a la
+     * creación de `email_post_sanitized_meta`, sin fabricar metadatos ni alterar registros):
+     *   - Sin `sanitizedMeta` y con estado publicado
+     *   - `author_email` externo válido, excluyendo Darth Vader, direcciones internas
+     *     y remitentes técnicos/automatizados (`HISTORICAL_EXCLUDED_SENDER_DOMAINS` /
+     *     `HISTORICAL_EXCLUDED_SENDER_PATTERNS`)
+     *   - Excluye categorías exclusivas de Darth Vader (`Noticias Rock`, `Hoy en el Rock`)
+     *   - Excluye títulos de respuesta, erratas o solicitudes internas
+     *   - Conserva portada registrada para trazabilidad visual en portada
+     */
+    public function scopeFromApprovedPromotionalEmail(Builder $query): Builder
+    {
+        $table = $this->getTable();
+        $hasAuthorEmail = Schema::hasColumn($table, 'author_email');
+        $hasSourceSubject = Schema::hasColumn($table, 'source_subject');
+        $hasMetaTable = Schema::hasTable('email_post_sanitized_meta');
+        $hasFeaturedPath = Schema::hasColumn($table, 'featured_image_path');
+        $hasFeaturedImage = Schema::hasColumn($table, 'featured_image');
+        $excludedEmails = array_merge([self::DARTH_VADER_EMAIL], self::INTERNAL_EDITORIAL_EMAILS);
+
+        if ($hasAuthorEmail) {
+            $query->where(function (Builder $q) use ($table, $excludedEmails): void {
+                $q->whereNull("{$table}.author_email")
+                    ->orWhere(function (Builder $sub) use ($table, $excludedEmails): void {
+                        foreach ($excludedEmails as $email) {
+                            $sub->whereRaw("LOWER({$table}.author_email) != ?", [$email]);
+                        }
+                        $sub->whereRaw("LOWER({$table}.author_email) NOT LIKE ?", ['%@sevenrockradio.com']);
+                    });
+            });
+        }
+
+        if ($hasSourceSubject) {
+            $query->where(function (Builder $q) use ($table): void {
+                $q->whereNull("{$table}.source_subject")
+                    ->orWhere("{$table}.source_subject", 'not like', '[DV-%');
+            });
+        }
+
+        return $query->where(function (Builder $branch) use (
+            $table,
+            $hasAuthorEmail,
+            $hasMetaTable,
+            $hasFeaturedPath,
+            $hasFeaturedImage,
+            $excludedEmails
+        ): void {
+            // Rama A: Circuito moderno con email_post_sanitized_meta verificado/aprobado
+            if ($hasMetaTable) {
+                $branch->whereHas('sanitizedMeta', function (Builder $metaQuery) use ($excludedEmails): void {
+                    $metaQuery->whereNotNull('sender_email')
+                        ->where('sender_email', '!=', '')
+                        ->where('sender_email', 'like', '%@%')
+                        ->whereRaw('LOWER(sender_email) NOT LIKE ?', ['%@sevenrockradio.com']);
+
+                    foreach ($excludedEmails as $email) {
+                        $metaQuery->whereRaw('LOWER(sender_email) != ?', [$email]);
+                    }
+
+                    $metaQuery->where(function (Builder $batchQuery): void {
+                        $batchQuery->whereNull('batch_id')
+                            ->orWhere('batch_id', 'not like', 'DV-%');
+                    });
+
+                    $metaQuery->where('security_status', 'passed')
+                        ->where(function (Builder $embargoQuery): void {
+                            $embargoQuery->whereNull('is_embargo_active')
+                                ->orWhere('is_embargo_active', false)
+                                ->orWhere(function (Builder $released): void {
+                                    $released->whereNotNull('embargo_until')
+                                        ->where('embargo_until', '<=', now());
+                                });
+                        });
+                });
+            }
+
+            // Rama B: Compatibilidad histórica legítima (registros antiguos sin sanitizedMeta)
+            if ($hasAuthorEmail) {
+                $method = $hasMetaTable ? 'orWhere' : 'where';
+                $branch->{$method}(function (Builder $legacy) use (
+                    $table,
+                    $hasMetaTable,
+                    $hasFeaturedPath,
+                    $hasFeaturedImage,
+                    $excludedEmails
+                ): void {
+                    if ($hasMetaTable) {
+                        $legacy->whereDoesntHave('sanitizedMeta');
+                    }
+
+                    $legacy->whereNotNull("{$table}.author_email")
+                        ->where("{$table}.author_email", '!=', '')
+                        ->where("{$table}.author_email", 'like', '%@%');
+
+                    foreach ($excludedEmails as $email) {
+                        $legacy->whereRaw("LOWER({$table}.author_email) != ?", [$email]);
+                    }
+
+                    foreach (self::HISTORICAL_EXCLUDED_SENDER_DOMAINS as $domain) {
+                        $legacy->whereRaw("LOWER({$table}.author_email) NOT LIKE ?", ["%@{$domain}"])
+                            ->whereRaw("LOWER({$table}.author_email) NOT LIKE ?", ["%.{$domain}"]);
+                    }
+
+                    foreach (self::HISTORICAL_EXCLUDED_SENDER_PATTERNS as $pattern) {
+                        $legacy->whereRaw("LOWER({$table}.author_email) NOT LIKE ?", ["%{$pattern}%"]);
+                    }
+
+                    // La procedencia (remitente externo promocional ≠ Darth Vader) decide el bloque;
+                    // aquí únicamente se excluyen efemérides («Hoy en el Rock»).
+                    $legacy->where(function (Builder $catQuery) use ($table): void {
+                        $catQuery->whereNull("{$table}.categories")
+                            ->orWhere("{$table}.categories", 'not like', '%Hoy en el Rock%');
+                    });
+
+                    foreach (self::HISTORICAL_EXCLUDED_TITLE_PREFIXES as $prefix) {
+                        $legacy->whereRaw("LOWER(TRIM({$table}.title)) NOT LIKE ?", [$prefix . '%']);
+                    }
+
+                    if ($hasFeaturedPath || $hasFeaturedImage) {
+                        $legacy->where(function (Builder $imgQuery) use ($table, $hasFeaturedPath, $hasFeaturedImage): void {
+                            if ($hasFeaturedPath && $hasFeaturedImage) {
+                                $imgQuery->where(function (Builder $a) use ($table): void {
+                                    $a->whereNotNull("{$table}.featured_image_path")->where("{$table}.featured_image_path", '!=', '');
+                                })->orWhere(function (Builder $b) use ($table): void {
+                                    $b->whereNotNull("{$table}.featured_image")->where("{$table}.featured_image", '!=', '');
+                                });
+                            } elseif ($hasFeaturedPath) {
+                                $imgQuery->whereNotNull("{$table}.featured_image_path")->where("{$table}.featured_image_path", '!=', '');
+                            } else {
+                                $imgQuery->whereNotNull("{$table}.featured_image")->where("{$table}.featured_image", '!=', '');
+                            }
+                        });
+                    }
+                });
+            }
+        });
+    }
+
+    /**
+     * Genera una clave normalizada de historia para detectar noticias equivalentes
+     * entre bloques aunque difieran en puntuación, prefijos de lote o acentos.
+     */
+    public static function normalizedStoryKey(self $post): string
+    {
+        $rawTitle = trim((string) $post->title);
+        $rawTitle = preg_replace('/^\[DV-[^\]]+\]\s*/i', '', $rawTitle) ?? $rawTitle;
+        $ascii = \Illuminate\Support\Str::lower(\Illuminate\Support\Str::ascii($rawTitle));
+        $clean = preg_replace('/[^a-z0-9]+/', ' ', $ascii) ?? '';
+        $clean = trim(preg_replace('/\s+/', ' ', $clean) ?? '');
+
+        if ($clean !== '') {
+            return $clean;
+        }
+
+        return \Illuminate\Support\Str::lower(trim((string) $post->slug));
     }
 
     /**

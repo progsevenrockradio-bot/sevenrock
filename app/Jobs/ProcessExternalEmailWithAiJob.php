@@ -260,10 +260,6 @@ class ProcessExternalEmailWithAiJob implements ShouldQueue
 
                 $this->syncTaxonomies($post, $categories);
 
-                // Validación de seguridad centralizada (FASE 3)
-                $safetyValidator = app(\App\Services\EmailSafetyValidator::class);
-                $safetyResult = $safetyValidator->validatePost($post);
-
                 // Determinación determinista estricta del embargo y calendario
                 $scheduleManager = app(\App\Services\ReleaseScheduleManager::class);
                 $schedule = $scheduleManager->evaluateSchedule($subject, $body, now());
@@ -273,12 +269,41 @@ class ProcessExternalEmailWithAiJob implements ShouldQueue
                 $publishPermittedAt = $schedule['publish_permitted_at'] ?? ($pipelineResult['publish_permitted_at'] ?? now());
                 $musicalReleaseDate = $schedule['musical_release_date'] ?? ($pipelineResult['musical_release_date'] ?? null);
 
+                // Evaluación de publicación automática promocional (reutilizando todas las comprobaciones existentes)
+                $promoPolicy = app(\App\Services\PromotionalAutoPublishPolicy::class);
+                $policyDecision = $promoPolicy->evaluate($post, [
+                    'sender_email'      => $senderEmail,
+                    'is_embargo_active' => (bool) $isEmbargoActive,
+                    'embargo_until'     => $embargoUntil,
+                    'is_rectification'  => (bool) ($pipelineResult['is_rectification'] ?? false),
+                    'consistency'       => $pipelineResult['consistency'] ?? null,
+                    'editorial_warning' => $parsed['editorial_warning'] ?? null,
+                    'settings'          => $settings,
+                ]);
+
+                if ($policyDecision['can_auto_publish']) {
+                    $post->status = 'published';
+                    $post->is_published = true;
+                    $post->published_at = now();
+                    $post->save();
+                }
+
                 $attachmentsList = [];
                 if (!empty($tempMp3Name)) {
                     $attachmentsList[] = $tempMp3Name;
                 }
                 $mediaExtractor = app(\App\Services\EmailMediaInventoryExtractor::class);
                 $mediaInventory = $mediaExtractor->extract($body, !empty($tempMp3Name) ? $attachmentsList : null);
+
+                $editorialNotesParts = array_values(array_filter([
+                    $pipelineResult['stage1_facts']['editorial_notes'] ?? null,
+                    ! empty($policyDecision['advisories'])
+                        ? 'Recomendaciones informativas: ' . implode(' ; ', $policyDecision['advisories'])
+                        : null,
+                    ! $policyDecision['can_auto_publish'] && $policyDecision['required_action']
+                        ? 'Acción requerida: ' . $policyDecision['required_action']
+                        : null,
+                ]));
 
                 \App\Models\EmailPostSanitizedMeta::create([
                     'post_id'              => $post->id,
@@ -290,14 +315,35 @@ class ProcessExternalEmailWithAiJob implements ShouldQueue
                     'embargo_until'        => $embargoUntil,
                     'publish_permitted_at' => $publishPermittedAt,
                     'is_embargo_active'    => (bool) $isEmbargoActive,
-                    'editorial_notes'      => $pipelineResult['stage1_facts']['editorial_notes'] ?? null,
-                    'security_status'      => $safetyResult['is_safe'] ? ($isEmbargoActive ? 'held_embargo' : 'passed') : 'needs_review',
-                    'incident_reason'      => ! empty($safetyResult['violations']) ? implode(' | ', $safetyResult['violations']) : null,
+                    'editorial_notes'      => $editorialNotesParts !== [] ? implode(' | ', $editorialNotesParts) : null,
+                    'security_status'      => $policyDecision['security_status'],
+                    'incident_reason'      => $policyDecision['block_reason'],
                     'media_inventory'      => $mediaInventory,
                 ]);
 
                 DB::commit();
-                Log::info("ProcessExternalEmailWithAiJob: Post creado vía IA con metadatos protegidos (ID {$post->id}).");
+                Log::info("ProcessExternalEmailWithAiJob: Post procesado vía IA (ID {$post->id}, estado {$post->status}).", [
+                    'security_status' => $policyDecision['security_status'],
+                    'block_reason'    => $policyDecision['block_reason'],
+                ]);
+
+                // Aviso deduplicado por Telegram con resultado publicado o retenido
+                app(\App\Services\EditorialTelegramDigestService::class)->notifyPromotionalSummary([
+                    'run_key'   => 'job:' . $messageId,
+                    'published' => $policyDecision['can_auto_publish'] ? [[
+                        'id'     => $post->id,
+                        'title'  => $post->title,
+                        'url'    => $post->url,
+                        'source' => $policyDecision['source_name'],
+                    ]] : [],
+                    'pending'   => ! $policyDecision['can_auto_publish'] ? [[
+                        'id'     => $post->id,
+                        'title'  => $post->title,
+                        'reason' => (string) ($policyDecision['block_reason'] ?? 'Revisión editorial requerida'),
+                        'action' => $policyDecision['required_action'],
+                        'source' => $policyDecision['source_name'],
+                    ]] : [],
+                ]);
             } catch (\Throwable $e) {
                 DB::rollBack();
                 Log::error("ProcessExternalEmailWithAiJob: Fallo crítico al persistir post/metadatos obligatorios en IA.", [
