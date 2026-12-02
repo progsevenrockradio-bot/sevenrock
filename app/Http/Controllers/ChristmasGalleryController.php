@@ -29,7 +29,7 @@ final class ChristmasGalleryController extends Controller
             'Content-Type' => 'image/webp',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ])->setPrivate();
     }
 
     public function show(string $id, ChristmasGallery $gallery)

@@ -47,8 +47,10 @@ class ChristmasGalleryTest extends TestCase
         }
         $this->get(route('christmas.show', ['id' => 'freddie-2026']))->assertNotFound();
         $this->get('/storage/%2e%2e/private/christmas-gallery/'.config('christmas_gallery.items.1.file'))->assertForbidden();
-        $this->get(route('christmas.image', ['id' => 'lemmy-2026', 'size' => 'full']))
+        $image = $this->get(route('christmas.image', ['id' => 'lemmy-2026', 'size' => 'full']))
             ->assertOk()->assertHeader('Content-Type', 'image/webp');
+        $this->assertTrue($image->headers->hasCacheControlDirective('private'));
+        $this->assertTrue($image->headers->hasCacheControlDirective('no-store'));
         $this->get(route('christmas.show', ['id' => 'lemmy-2026']))->assertOk()->assertSee('Lemmy Kilmister');
         $this->get(route('christmas.preview'))->assertNotFound();
     }
