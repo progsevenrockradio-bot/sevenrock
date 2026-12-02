@@ -1,0 +1,19 @@
+@layer components {
+    .christmas-gallery-strip { scroll-snap-type: x proximity; scrollbar-width: thin; }
+    .christmas-gallery-item { scroll-snap-align: start; }
+    .christmas-tribute-dialog {
+        width: min(96vw, 1200px);
+        max-height: 92dvh;
+        overflow-y: auto;
+        margin: auto;
+    }
+    .christmas-tribute-dialog::backdrop { background: var(--modal-overlay-bg); }
+    .christmas-tribute-full { max-height: 68dvh; }
+    /* A poster must stay whole. Do not duplicate it as a cropped backdrop on mobile. */
+    .hero-slide[data-christmas-opening] { background-image: none !important; }
+    .hero-slide[data-christmas-opening]::before { display: none; }
+    @media (max-width: 767px) {
+        .christmas-tribute-dialog { width: 96vw; padding: 1rem; }
+        .christmas-tribute-full { max-height: 60dvh; }
+    }
+}

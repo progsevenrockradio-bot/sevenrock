@@ -1,7 +1,9 @@
 <x-layouts.site title="Seven Rock Radio - Inicio" description="Seven Rock Radio — Musica rock, entrevistas, eventos y la mejor vibra. Tu radio rock online. Escucha en vivo, descubre nuevos talentos y disfruta del mejor rock.">
     <h1 class="sr-only">Seven Rock Radio - Tu radio rock online</h1>
     @push('preloads')
-        @if (!empty($themeAppearance['hero_slides']) && isset($themeAppearance['hero_slides'][0]['image']))
+        @if (!empty($christmasGallery['current']))
+            <link rel="preload" as="image" href="{{ $christmasGallery['current']['image'] }}">
+        @elseif (!empty($themeAppearance['hero_slides']) && isset($themeAppearance['hero_slides'][0]['image']))
             @php
                 $firstSlideImage = $themeAppearance['hero_slides'][0]['image'];
                 $firstSlideUrl = str_starts_with($firstSlideImage, 'http://') || str_starts_with($firstSlideImage, 'https://')
@@ -17,7 +19,9 @@
         $ui = $themeAppearance['ui_texts'];
     @endphp
 
-    <x-sections.hero-rocks :slides="$themeAppearance['hero_slides']" :auto-slides="$heroAutoSlides ?? []" :interval="$themeAppearance['hero_slides_interval']" :transition="$themeAppearance['hero_slides_transition']" />
+    <x-sections.hero-rocks :slides="$themeAppearance['hero_slides']" :auto-slides="$heroAutoSlides ?? []" :interval="$themeAppearance['hero_slides_interval']" :transition="$themeAppearance['hero_slides_transition']" :daily-tribute="$christmasGallery['current'] ?? null" />
+
+    <x-home.christmas-gallery :snapshot="$christmasGallery ?? ['items' => [], 'current' => null, 'refresh_after_ms' => 60000]" />
 
     <x-home.headline-ticker :ticker="$headlineTicker" />
 

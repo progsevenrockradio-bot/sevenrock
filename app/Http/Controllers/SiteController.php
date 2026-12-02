@@ -51,6 +51,7 @@ class SiteController extends Controller
         );
 
         return view('pages.home', [
+            'christmasGallery' => app(\App\Services\ChristmasGallery::class)->snapshot(),
             'events'         => $events,
             'album'          => $latestAlbum,
             'featuredVideos' => $featuredVideos,

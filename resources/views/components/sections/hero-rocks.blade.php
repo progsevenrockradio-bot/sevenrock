@@ -1,4 +1,4 @@
-@props(['slides' => [], 'autoSlides' => [], 'interval' => 5000, 'transition' => 'slide', 'ambientDevControls' => null])
+@props(['slides' => [], 'autoSlides' => [], 'interval' => 5000, 'transition' => 'slide', 'ambientDevControls' => null, 'dailyTribute' => null])
 
 @php
     $showAmbientDevControls = $ambientDevControls !== null
@@ -118,6 +118,16 @@
         }
     }
 
+    // Replace only the opening at render time; never modify saved theme slides.
+    $normalOpening = $sequence[0] ?? null;
+    if ($dailyTribute && $normalOpening && $normalOpening['type'] === 'seasonal') {
+        $sequence[0] = array_replace($normalOpening, [
+            'image' => $dailyTribute['image'],
+            'label' => $dailyTribute['artist'].' · '.$dailyTribute['date_label'],
+            'media_type' => 'image', 'video_url' => '', 'youtube_id' => null,
+            'action_url' => $dailyTribute['url'], 'duration_ms' => 10000,
+        ]);
+    }
     $totalSlideCount = count($sequence);
     $durations = array_map(static fn (array $s): int => (int) ($s['duration_ms'] ?? 5000), $sequence);
     $slideKinds = array_map(static fn (array $s): string => $s['type'] === 'seasonal' ? 'seasonal' : 'group', $sequence);
@@ -126,6 +136,7 @@
 <section
     x-data="{
         active: 0,
+        holidayCurrent: {{ Js::from($dailyTribute) }},
         prevActive: 0,
         direction: 1,
         total: {{ $totalSlideCount }},
@@ -133,6 +144,7 @@
         kinds: {{ Js::from($slideKinds) }},
         timer: null,
         userPaused: false,
+        holidayDialogOpen: false,
         hovered: false,
         focused: false,
         reducedMotion: false,
@@ -329,7 +341,7 @@
             this.syncAmbientTicker();
         },
         get isPlaying() {
-            return !this.userPaused && !this.reducedMotion && !this.hovered && !this.focused;
+            return !this.userPaused && !this.holidayDialogOpen && !this.reducedMotion && !this.hovered && !this.focused;
         },
         syncAutoPlay() {
             if (this.timer) {
@@ -424,6 +436,8 @@
     role="region"
     aria-roledescription="carrusel"
     aria-label="Portada principal de Seven Rock Radio"
+    x-on:christmas-updated.window="holidayCurrent = $event.detail.current"
+    x-on:christmas-lightbox.window="holidayDialogOpen = $event.detail.open; syncAutoPlay()"
     class="relative overflow-hidden hero-rocks-section bg-[#0b0b0d]"
 >
     {{-- Filtro SVG para efecto de papel rasgado --}}
@@ -443,6 +457,10 @@
                     :class="slideClass({{ $index }})"
                     class="absolute inset-0 hero-slide transition-all duration-700 ease-out motion-reduce:transition-none"
                     style="background-image: url('{{ $slide['image'] }}');"
+                    @if ($index === 0 && $dailyTribute)
+                        :style="{ backgroundImage: 'url(' + (holidayCurrent?.image || {{ Js::from($normalOpening['image']) }}) + ')' }"
+                        data-christmas-opening
+                    @endif
                     :aria-hidden="(active !== {{ $index }}).toString()"
                 >
                     @if ($slide['media_type'] === 'video' && $slide['youtube_id'])
@@ -471,6 +489,11 @@
                     @else
                         <img
                             src="{{ $slide['image'] }}"
+                            @if ($index === 0 && $dailyTribute)
+                                :src="holidayCurrent?.image || {{ Js::from($normalOpening['image']) }}"
+                                :alt="holidayCurrent ? holidayCurrent.artist + ' · ' + holidayCurrent.date_label : {{ Js::from($normalOpening['label']) }}"
+                                style="object-fit: contain;"
+                            @endif
                             alt="{{ $slide['label'] }}"
                             class="hero-slide-img"
                             width="1920"
@@ -533,6 +556,10 @@
                     @if ($slide['action_url'] !== '')
                         <a
                             href="{{ $slide['action_url'] }}"
+                            @if ($index === 0 && $dailyTribute)
+                                :href="holidayCurrent?.url || {{ Js::from($normalOpening['action_url'] ?: '#navidad-con-actitud') }}"
+                                :aria-label="holidayCurrent ? 'Ampliar homenaje a ' + holidayCurrent.artist : {{ Js::from($normalOpening['label']) }}"
+                            @endif
                             aria-label="{{ $slide['label'] }}"
                             class="absolute inset-0 z-20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#c32720]"
                         ></a>

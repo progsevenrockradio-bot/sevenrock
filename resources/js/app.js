@@ -6,10 +6,12 @@ import AwsS3 from '@uppy/aws-s3';
 import '@uppy/core/dist/style.css';
 import { registerRadioPlayer } from './player.js';
 import './analytics.js';
+import { registerChristmasGallery } from './christmas-gallery.js';
 
 Alpine.plugin(focus);
 Alpine.plugin(collapse);
 window.Alpine = Alpine;
+registerChristmasGallery(Alpine);
 window.__srUserGesture = false;
 
 const markUserGesture = () => {

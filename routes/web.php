@@ -70,6 +70,10 @@ Route::controller(AdminTalentAdminController::class)->prefix('talents')->name('a
 });
 
 Route::get('/', [SiteController::class, 'home'])->name('home');
+Route::get('/navidad/estado', [\App\Http\Controllers\ChristmasGalleryController::class, 'state'])->name('christmas.state');
+Route::get('/navidad/vista-previa', [\App\Http\Controllers\ChristmasGalleryController::class, 'preview'])->name('christmas.preview');
+Route::get('/navidad/imagen/{id}/{size}', [\App\Http\Controllers\ChristmasGalleryController::class, 'image'])->name('christmas.image');
+Route::get('/navidad/homenaje/{id}', [\App\Http\Controllers\ChristmasGalleryController::class, 'show'])->name('christmas.show');
 Route::get('/events', [SiteController::class, 'events'])->name('events');
 Route::redirect('/eventos', '/events');
 Route::get('/events/upcoming', [SiteController::class, 'upcomingEvents'])->name('events.upcoming');
@@ -774,10 +778,10 @@ Route::get('/enviar-maqueta', [SubmissionController::class, 'create'])->name('su
 Route::post('/enviar-maqueta', [SubmissionController::class, 'store'])->name('submissions.store');
 
 Route::get('/storage/{path}', function (string $path) {
-    $filePath = storage_path('app/public/' . $path);
-    if (!file_exists($filePath)) {
-        abort(404);
-    }
+    $publicRoot = realpath(storage_path('app/public'));
+    $filePath = realpath(storage_path('app/public/' . $path));
+    abort_unless($publicRoot && $filePath && is_file($filePath)
+        && str_starts_with($filePath, $publicRoot . DIRECTORY_SEPARATOR), 404);
     return response()->file($filePath);
 })->where('path', '.*')->name('local-storage-fallback');
 
