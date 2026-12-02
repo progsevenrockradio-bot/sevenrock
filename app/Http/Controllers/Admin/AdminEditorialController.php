@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\AiCallAudit;
+use App\Models\AuthorizedImageOrigin;
 use App\Models\EditorialIncident;
 use App\Models\EmailPostSanitizedMeta;
 use App\Models\EmailSenderSource;
@@ -29,6 +30,18 @@ use Illuminate\View\View;
 
 class AdminEditorialController extends Controller
 {
+    /**
+     * Contexto editorial manual compartido para validación de portadas y publicaciones
+     * desde la Bandeja Editorial (no se extiende a procesos automáticos).
+     */
+    private const MANUAL_COVER_OPTIONS = [
+        'context' => AuthorizedImageOrigin::SCOPE_MANUAL_EDITORIAL,
+    ];
+
+    private const MANUAL_POST_CONTEXT = [
+        'image_context' => AuthorizedImageOrigin::SCOPE_MANUAL_EDITORIAL,
+    ];
+
     public function __construct(
         protected EmailSafetyValidator $safetyValidator,
         protected EmailMediaInventoryExtractor $mediaExtractor,
@@ -373,7 +386,7 @@ class AdminEditorialController extends Controller
         }
 
         // Pre-validar portada utilizable ANTES de abrir transacción y bloquear fila
-        $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post);
+        $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post, self::MANUAL_COVER_OPTIONS);
         if (! $coverValidation['is_safe']) {
             $msg = $coverValidation['violation'];
             return $request->wantsJson()
@@ -496,7 +509,7 @@ class AdminEditorialController extends Controller
             }
 
             // 4. Validación estricta de portada utilizable y seguridad centralizada
-            $coverValidation = $this->safetyValidator->validatePublishableCoverImage($lockedPost);
+            $coverValidation = $this->safetyValidator->validatePublishableCoverImage($lockedPost, self::MANUAL_COVER_OPTIONS);
             if (! $coverValidation['is_safe']) {
                 DB::rollBack();
                 $msg = $coverValidation['violation'];
@@ -505,7 +518,7 @@ class AdminEditorialController extends Controller
                     : back()->with('error', $msg);
             }
 
-            $safety = $this->safetyValidator->validatePost($lockedPost);
+            $safety = $this->safetyValidator->validatePost($lockedPost, null, self::MANUAL_POST_CONTEXT);
             if (!$safety['is_safe']) {
                 DB::rollBack();
                 $violations = implode('; ', $safety['violations']);
@@ -571,7 +584,7 @@ class AdminEditorialController extends Controller
         }
 
         // Pre-validar portada utilizable ANTES de abrir transacción y bloquear fila
-        $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post);
+        $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post, self::MANUAL_COVER_OPTIONS);
         if (! $coverValidation['is_safe']) {
             $msg = $coverValidation['violation'];
             return $request->wantsJson()
@@ -676,7 +689,7 @@ class AdminEditorialController extends Controller
             }
 
             // 3. Validación estricta de portada utilizable y seguridad (respetando fecha programada posterior al embargo)
-            $coverValidation = $this->safetyValidator->validatePublishableCoverImage($lockedPost);
+            $coverValidation = $this->safetyValidator->validatePublishableCoverImage($lockedPost, self::MANUAL_COVER_OPTIONS);
             if (! $coverValidation['is_safe']) {
                 DB::rollBack();
                 $msg = $coverValidation['violation'];
@@ -685,7 +698,7 @@ class AdminEditorialController extends Controller
                     : back()->with('error', $msg);
             }
 
-            $safety = $this->safetyValidator->validatePost($lockedPost, $scheduledAt);
+            $safety = $this->safetyValidator->validatePost($lockedPost, $scheduledAt, self::MANUAL_POST_CONTEXT);
             if (!$safety['is_safe']) {
                 DB::rollBack();
                 $msg = 'Seguridad comprometida: ' . implode('; ', $safety['violations']);
@@ -1080,7 +1093,7 @@ class AdminEditorialController extends Controller
 
             // Pre-validar portada utilizable ANTES de abrir transacción y bloquear fila
             if (in_array($action, ['approve', 'schedule'], true)) {
-                $coverValidation = $this->safetyValidator->validatePublishableCoverImage($candidatePost);
+                $coverValidation = $this->safetyValidator->validatePublishableCoverImage($candidatePost, self::MANUAL_COVER_OPTIONS);
                 if (! $coverValidation['is_safe']) {
                     $results['blocked'][] = [
                         'id'     => $postId,
@@ -1179,7 +1192,7 @@ class AdminEditorialController extends Controller
                     }
 
                     // Validar portada utilizable
-                    $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post);
+                    $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post, self::MANUAL_COVER_OPTIONS);
                     if (! $coverValidation['is_safe']) {
                         DB::rollBack();
                         $results['blocked'][] = ['id' => $postId, 'title' => $post->title, 'reason' => $coverValidation['violation']];
@@ -1187,7 +1200,7 @@ class AdminEditorialController extends Controller
                     }
 
                     // Validar seguridad
-                    $safety = $this->safetyValidator->validatePost($post);
+                    $safety = $this->safetyValidator->validatePost($post, null, self::MANUAL_POST_CONTEXT);
                     if (!$safety['is_safe']) {
                         DB::rollBack();
                         $results['blocked'][] = ['id' => $postId, 'title' => $post->title, 'reason' => 'Fallo de seguridad: ' . implode('; ', $safety['violations'])];
@@ -1242,14 +1255,14 @@ class AdminEditorialController extends Controller
                     }
 
                     // Validar portada utilizable
-                    $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post);
+                    $coverValidation = $this->safetyValidator->validatePublishableCoverImage($post, self::MANUAL_COVER_OPTIONS);
                     if (! $coverValidation['is_safe']) {
                         DB::rollBack();
                         $results['blocked'][] = ['id' => $postId, 'title' => $post->title, 'reason' => $coverValidation['violation']];
                         continue;
                     }
 
-                    $safety = $this->safetyValidator->validatePost($post, $scheduledAt);
+                    $safety = $this->safetyValidator->validatePost($post, $scheduledAt, self::MANUAL_POST_CONTEXT);
                     if (!$safety['is_safe']) {
                         DB::rollBack();
                         $results['blocked'][] = ['id' => $postId, 'title' => $post->title, 'reason' => 'Fallo de seguridad: ' . implode('; ', $safety['violations'])];
