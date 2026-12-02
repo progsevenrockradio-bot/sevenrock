@@ -165,6 +165,8 @@
         onVisibilityChange: null,
         mqReducedMotion: null,
         mqMobileAmbient: null,
+        posterObserver: null,
+        posterResizeHandler: null,
         init() {
             this.mqReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
             this.reducedMotion = this.mqReducedMotion.matches;
@@ -174,10 +176,13 @@
                 this.syncAmbientTicker();
             });
             this.initAmbient();
+            this.initPosterInset();
             this.syncVideos();
             this.syncAutoPlay();
         },
         destroy() {
+            this.posterObserver?.disconnect();
+            if (this.posterResizeHandler) window.removeEventListener('resize', this.posterResizeHandler);
             if (this.timer) {
                 clearTimeout(this.timer);
                 this.timer = null;
@@ -193,6 +198,23 @@
             if (this.onVisibilityChange) {
                 document.removeEventListener('visibilitychange', this.onVisibilityChange);
                 this.onVisibilityChange = null;
+            }
+        },
+        initPosterInset() {
+            if (!this.holidayCurrent) return;
+            const header = document.querySelector('body > header');
+            if (!header) return;
+            this.posterResizeHandler = () => {
+                const bounds = header.getBoundingClientRect();
+                const overlap = Math.min(bounds.height, Math.max(0, bounds.bottom - this.$el.getBoundingClientRect().top));
+                this.$el.style.setProperty('--christmas-header-inset', overlap + 'px');
+            };
+            this.posterResizeHandler();
+            if (typeof ResizeObserver !== 'undefined') {
+                this.posterObserver = new ResizeObserver(this.posterResizeHandler);
+                this.posterObserver.observe(header);
+            } else {
+                window.addEventListener('resize', this.posterResizeHandler);
             }
         },
         get ambientPaused() {
@@ -492,7 +514,7 @@
                             @if ($index === 0 && $dailyTribute)
                                 :src="holidayCurrent?.image || {{ Js::from($normalOpening['image']) }}"
                                 :alt="holidayCurrent ? holidayCurrent.artist + ' · ' + holidayCurrent.date_label : {{ Js::from($normalOpening['label']) }}"
-                                style="object-fit: contain;"
+                                style="object-fit: contain; padding-top: var(--christmas-header-inset, 0px);"
                             @endif
                             alt="{{ $slide['label'] }}"
                             class="hero-slide-img"
