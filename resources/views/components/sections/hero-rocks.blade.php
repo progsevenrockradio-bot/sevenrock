@@ -654,7 +654,8 @@
                         @php
                             $groupLabel = trim((string) ($slide['label'] ?? 'Destacados'));
                             $groupWords = preg_split('/\s+/u', $groupLabel, -1, PREG_SPLIT_NO_EMPTY) ?: [$groupLabel];
-                            if (count($groupWords) >= 2) {
+                            $isSingleWord = count($groupWords) === 1;
+                            if (! $isSingleWord) {
                                 $groupTopPart = $groupWords[0];
                                 $groupBottomPart = implode(' ', array_slice($groupWords, 1));
                             } else {
@@ -666,15 +667,19 @@
                             }
                         @endphp
                         <div class="mb-4 sm:mb-6 text-center">
-                            <h2 class="inline-flex flex-col items-center">
+                            <h2 class="inline-flex {{ $isSingleWord ? 'flex-row flex-nowrap items-baseline justify-center whitespace-nowrap' : 'flex-col items-center' }}">
                                 <span class="sr-only">{{ $groupLabel }}</span>
-                                <span aria-hidden="true" class="inline-block rounded bg-[#c32720]/90 px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-white shadow">
-                                    {{ $groupTopPart }}
-                                </span>
-                                @if ($groupBottomPart !== '')
-                                    <span aria-hidden="true" class="mt-1.5 font-display text-xl sm:text-2xl md:text-3xl uppercase tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
-                                        {{ $groupBottomPart }}
+                                @if ($isSingleWord)
+                                    <span aria-hidden="true" class="inline-block rounded bg-[#c32720]/90 pl-2 pr-0.5 py-0.5 font-display text-xl sm:text-2xl md:text-3xl font-bold uppercase leading-none tracking-[0.06em] text-white shadow-[0_2px_18px_rgba(0,0,0,0.65)]">{{ $groupTopPart }}</span>@if ($groupBottomPart !== '')<span aria-hidden="true" class="inline-block py-0.5 font-display text-xl sm:text-2xl md:text-3xl uppercase leading-none tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">{{ $groupBottomPart }}</span>@endif
+                                @else
+                                    <span aria-hidden="true" class="inline-block rounded bg-[#c32720]/90 px-2.5 py-0.5 font-display text-[10px] font-bold uppercase tracking-[0.22em] text-white shadow">
+                                        {{ $groupTopPart }}
                                     </span>
+                                    @if ($groupBottomPart !== '')
+                                        <span aria-hidden="true" class="mt-1.5 font-display text-xl sm:text-2xl md:text-3xl uppercase tracking-[0.06em] text-[#f5f5f5] drop-shadow-[0_2px_18px_rgba(0,0,0,0.9)]">
+                                            {{ $groupBottomPart }}
+                                        </span>
+                                    @endif
                                 @endif
                             </h2>
                         </div>

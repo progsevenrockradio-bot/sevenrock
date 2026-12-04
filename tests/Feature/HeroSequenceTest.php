@@ -386,6 +386,12 @@ class HeroSequenceTest extends TestCase
                 'label' => 'Programas',
                 'cards' => [$makeCard('Programa demo')],
             ],
+            [
+                'type' => 'group-cards',
+                'group' => 'videos',
+                'label' => 'Vídeos',
+                'cards' => [$makeCard('Vídeo demo')],
+            ],
         ];
 
         $html = view('components.sections.hero-rocks', [
@@ -407,14 +413,17 @@ class HeroSequenceTest extends TestCase
         $this->assertStringContainsString('lemmy.webp', $html);
         $this->assertStringContainsString('live-slider-bg.jpg', $html);
 
-        // Encabezado de 2 palabras sin repetición: sr-only completo + NOTICIAS (rojo) + ROCK (blanco)
+        // Encabezado de 2 palabras en columna (pastilla roja arriba + palabra blanca debajo)
         $this->assertStringContainsString('<span class="sr-only">Noticias Rock</span>', $html);
+        $this->assertMatchesRegularExpression('/<h2 class="inline-flex flex-col items-center">\s*<span class="sr-only">Noticias Rock<\/span>/', $html);
         $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*Noticias\s*<\/span>/', $html);
         $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*Rock\s*<\/span>/', $html);
 
-        // Encabezado de 1 palabra sin duplicar letras ni separación audible: sr-only completo + Prog + ramas
-        $this->assertStringContainsString('<span class="sr-only">Programas</span>', $html);
-        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*Prog\s*<\/span>/', $html);
-        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>\s*ramas\s*<\/span>/', $html);
+        // Encabezados de 1 palabra en una sola línea, sin separación ni duplicación audible
+        $this->assertMatchesRegularExpression('/<h2 class="inline-flex flex-row flex-nowrap items-baseline justify-center whitespace-nowrap">\s*<span class="sr-only">Programas<\/span>/', $html);
+        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>Prog<\/span><span aria-hidden="true"[^>]*>ramas<\/span>/', $html);
+
+        $this->assertMatchesRegularExpression('/<h2 class="inline-flex flex-row flex-nowrap items-baseline justify-center whitespace-nowrap">\s*<span class="sr-only">Vídeos<\/span>/', $html);
+        $this->assertMatchesRegularExpression('/aria-hidden="true"[^>]*>Víd<\/span><span aria-hidden="true"[^>]*>eos<\/span>/', $html);
     }
 }
