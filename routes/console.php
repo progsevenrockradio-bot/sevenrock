@@ -407,7 +407,8 @@ Schedule::command('emails:process --only-dv1')
 
 // Circuito independiente de noticias externas y avisos breves (press.sevenrockradio@gmail.com y sevenrockradio@gmail.com)
 Schedule::command('emails:process-external-news')
-    ->hourly()
+    ->cron('0 6,12,20 * * *')
+    ->timezone('Europe/Madrid')
     ->withoutOverlapping()
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/external-news-intake.log'));
