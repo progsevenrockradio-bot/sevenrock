@@ -758,8 +758,9 @@ PHP;
 
             return $queryMock;
         });
-        $queryMock->shouldReceive('whereUid')->andReturnUsing(function (string $uidExpr) use ($queryMock, &$requestedUidFilter) {
-            $requestedUidFilter = $uidExpr;
+        $queryMock->shouldReceive('where')->andReturnUsing(function (string $criterion) use ($queryMock, &$requestedUidFilter) {
+            $this->assertStringStartsWith('CUSTOM UID ', $criterion);
+            $requestedUidFilter = substr($criterion, strlen('CUSTOM UID '));
 
             return $queryMock;
         });

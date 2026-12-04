@@ -264,9 +264,7 @@ class ExternalNewsIntakeService
 
                 // Consulta incremental real en servidor IMAP acotada a $chunkSize por ronda (conservar leídos)
                 $query = $inbox->query()->since($sinceDate);
-                if ($effectiveLastUid > 0 && is_callable([$query, 'whereUid'])) {
-                    $query = $query->whereUid(($effectiveLastUid + 1) . ':*');
-                }
+                $query = $this->applyIncrementalUidFilter($query, $effectiveLastUid);
                 if (is_callable([$query, 'setFetchOrder'])) {
                     $query = $query->setFetchOrder('asc');
                 }
@@ -334,11 +332,14 @@ class ExternalNewsIntakeService
                     ])->save();
                 }
             } catch (\Throwable $e) {
-                Log::error("ExternalNewsIntakeService: fallo conectando a {$mailbox}.", ['error' => $e->getMessage()]);
+                $queryRejected = $e instanceof \Webklex\PHPIMAP\Exceptions\ImapBadRequestException;
+                Log::error("ExternalNewsIntakeService: fallo consultando {$mailbox}.", ['error' => $e->getMessage()]);
                 $tgPending[] = [
-                    'title'  => "Error de conexión en buzón {$mailbox}",
+                    'title'  => $queryRejected ? "Consulta IMAP rechazada en buzón {$mailbox}" : "Error de conexión en buzón {$mailbox}",
                     'reason' => Str::limit($e->getMessage(), 180),
-                    'action' => 'Revisar credenciales IMAP en MarketingMailAccount.',
+                    'action' => $queryRejected
+                        ? 'Revisar la sintaxis de la consulta IMAP del importador; este error no indica una contraseña incorrecta.'
+                        : 'Revisar conexión y credenciales IMAP en MarketingMailAccount.',
                 ];
             }
         }
@@ -1622,6 +1623,16 @@ class ExternalNewsIntakeService
      *
      * @return array<string, mixed>
      */
+    protected function applyIncrementalUidFilter(mixed $query, int $lastUid): mixed
+    {
+        if ($lastUid <= 0) return $query;
+
+        // Webklex quotes non-numeric whereUid values, but IMAP UID sequence sets
+        // must be unquoted. CUSTOM accepts a raw criterion; only server integers
+        // enter this expression, never mail content or user-supplied search text.
+        return $query->where('CUSTOM UID ' . ($lastUid + 1) . ':*');
+    }
+
     public function mapImapMessage(string $mailbox, mixed $message): array
     {
         $from = null;
