@@ -96,7 +96,7 @@ class ChristmasGalleryTest extends TestCase
         CarbonImmutable::setTestNow(CarbonImmutable::parse('2027-01-07', 'Europe/Madrid'));
         $snapshot = app(ChristmasGallery::class)->snapshot();
         $this->assertNull($snapshot['current']);
-        $this->assertCount(2, $snapshot['items']);
+        $this->assertCount(7, $snapshot['items']);
         config(['christmas_gallery.enabled' => false]);
         $this->assertSame([], app(ChristmasGallery::class)->released());
         $this->get(route('christmas.image', ['id' => 'lemmy-2026', 'size' => 'full']))->assertNotFound();
@@ -115,5 +115,33 @@ class ChristmasGalleryTest extends TestCase
         $this->assertStringContainsString('christmas-preview-popover', $html);
         $this->assertStringContainsString('w-[340px]', $html);
         $this->assertStringContainsString('@keydown.escape.window="hidePreview(true)"', $html);
+    }
+
+    public function test_three_day_teasers_contain_only_dates_and_never_unlock_future_artwork(): void
+    {
+        CarbonImmutable::setTestNow('2026-12-04 12:00:00 UTC');
+        $response = $this->getJson(route('christmas.state'))->assertOk()
+            ->assertJsonPath('current.id', 'bowie-2026')->assertJsonCount(3, 'items')
+            ->assertJsonCount(3, 'upcoming');
+        $this->assertSame(['2026-12-05', '2026-12-06', '2026-12-07'], array_column($response->json('upcoming'), 'date'));
+        foreach ($response->json('upcoming') as $teaser) {
+            $this->assertSame(['date', 'date_label'], array_keys($teaser));
+        }
+        foreach (['acdc-bon-2026', 'kiss-2026', 'king-diamond-2026', 'acdc-brian-2026'] as $id) {
+            $response->assertDontSee($id);
+            foreach (['full', 'thumb'] as $size) {
+                $this->get(route('christmas.image', ['id' => $id, 'size' => $size]))->assertNotFound();
+            }
+            $this->get(route('christmas.show', ['id' => $id]))->assertNotFound();
+        }
+        CarbonImmutable::setTestNow('2026-12-04 23:00:00 UTC');
+        $snapshot = app(ChristmasGallery::class)->snapshot();
+        $this->assertSame('acdc-bon-2026', $snapshot['current']['id']);
+        $this->assertSame(['2026-12-06', '2026-12-07', '2026-12-08'], array_column($snapshot['upcoming'], 'date'));
+        foreach ([6 => 'kiss-2026', 7 => 'king-diamond-2026', 8 => 'acdc-brian-2026'] as $day => $id) {
+            CarbonImmutable::setTestNow(CarbonImmutable::parse('2026-12-'.$day.' 00:00', 'Europe/Madrid'));
+            $this->assertSame($id, app(ChristmasGallery::class)->snapshot()['current']['id']);
+        }
+        $this->assertSame([], app(ChristmasGallery::class)->snapshot()['upcoming']);
     }
 }

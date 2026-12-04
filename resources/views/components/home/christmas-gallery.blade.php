@@ -8,7 +8,7 @@
     <div class="christmas-gallery-inner mx-auto max-w-[1200px] px-4 sm:px-6 py-3 xl:flex xl:h-full xl:max-w-none xl:flex-col xl:items-center xl:justify-center xl:px-2.5 xl:py-4">
         <div class="relative mb-2 flex flex-wrap items-center justify-center gap-2 xl:mb-3 xl:w-full xl:flex-col">
             <h2 id="christmas-gallery-title" class="font-display text-base uppercase tracking-[0.08em] text-center xl:text-xs xl:leading-snug xl:tracking-[0.14em]">Navidad con actitud</h2>
-            <div class="flex items-center gap-1.5 sm:absolute sm:right-0 xl:static xl:mt-1" x-show="items.length > 1 && hasOverflow" x-cloak>
+            <div class="flex items-center gap-1.5 sm:absolute sm:right-0 xl:static xl:mt-1" x-show="items.length + upcoming.length > 1 && hasOverflow" x-cloak>
                 <x-button type="button" appearance="ghost" size="xs" @click="scroll(-1)" aria-label="Ver homenajes anteriores">Anterior</x-button>
                 <x-button type="button" appearance="ghost" size="xs" @click="scroll(1)" aria-label="Ver siguientes homenajes">Siguiente</x-button>
             </div>
@@ -33,6 +33,17 @@
                         <span class="block text-[10px] leading-tight text-base-content/75" x-text="item.date_label + (item.is_today ? ' · Hoy' : '')"></span>
                     </a>
                 </template>
+                <template x-for="teaser in upcoming" :key="'upcoming-' + teaser.date">
+                    <div class="christmas-gallery-item christmas-gallery-upcoming block w-[108px] shrink-0 text-center"
+                        :aria-label="'Homenaje sorpresa disponible el ' + teaser.date_label">
+                        <div class="christmas-mystery-art relative mx-auto flex aspect-video w-[104px] items-center justify-center overflow-hidden rounded-[var(--radius-box)] border border-base-300 bg-base-300" aria-hidden="true">
+                            <span class="christmas-mystery-lights absolute inset-0"></span>
+                            <span class="relative font-display text-3xl font-bold text-base-content">?</span>
+                        </div>
+                        <span class="mt-1 block text-xs font-semibold leading-tight">Próximamente</span>
+                        <span class="block text-[10px] leading-tight text-base-content/75" x-text="teaser.date_label"></span>
+                    </div>
+                </template>
             </div>
         </div>
 
@@ -40,6 +51,9 @@
             <div class="flex flex-wrap justify-center gap-4 text-center">
                 @foreach ($snapshot['items'] as $item)
                     <a href="{{ $item['url'] }}" class="text-primary underline">{{ $item['artist'] }} · {{ $item['date_label'] }}</a>
+                @endforeach
+                @foreach ($snapshot['upcoming'] ?? [] as $teaser)
+                    <span>Homenaje sorpresa · {{ $teaser['date_label'] }}</span>
                 @endforeach
             </div>
         </noscript>

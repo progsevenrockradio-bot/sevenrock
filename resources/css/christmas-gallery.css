@@ -1,4 +1,11 @@
 @layer components {
+    .christmas-mystery-lights {
+        background: radial-gradient(ellipse at 20% 80%, var(--color-primary) 0%, transparent 60%),
+            radial-gradient(ellipse at 80% 10%, var(--color-base-content) 0%, transparent 45%);
+        filter: blur(12px);
+        opacity: .35;
+        transform: scale(1.2) rotate(-12deg);
+    }
     /* En escritorio amplio (>= 1280px), la galería navideña ocupa el lateral izquierdo
        del hero, dejando libre la pestaña fija Social en el borde izquierdo y sin tapar
        portadas, tarjetas, reloj ni controles del carrusel. En < 1280px permanece debajo. */
