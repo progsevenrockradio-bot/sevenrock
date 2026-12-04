@@ -1,6 +1,7 @@
 export function registerChristmasGallery(Alpine) {
     Alpine.data('christmasGallery', (initial, endpoint) => ({
         items: initial.items,
+        upcoming: initial.upcoming || [],
         selected: null,
         returnFocus: null,
         timer: null,
@@ -147,6 +148,7 @@ export function registerChristmasGallery(Alpine) {
                 if (!response.ok) throw new Error('Calendar unavailable');
                 const snapshot = await response.json();
                 this.items = snapshot.items;
+                this.upcoming = snapshot.upcoming || [];
                 this.$nextTick(() => this.updateOverflow());
                 window.dispatchEvent(new CustomEvent('christmas-updated', { detail: snapshot }));
                 this.schedule(snapshot.refresh_after_ms);

@@ -16,8 +16,30 @@ final class ChristmasGallery
         return [
             'items' => array_map(fn (array $item) => $this->present($item, $now->toDateString()), $items),
             'current' => $current ? $this->present($current, $now->toDateString()) : null,
+            'upcoming' => $this->upcoming($now),
             'refresh_after_ms' => max(1000, $now->diffInMilliseconds($now->addDay()->startOfDay()) + 500),
         ];
+    }
+
+    private function upcoming(CarbonImmutable $now): array
+    {
+        if (! config('christmas_gallery.enabled', false)) return [];
+
+        // Only dates leave the server: no future artist, image, ID or source URL.
+        $dates = [];
+        foreach (config('christmas_gallery.items', []) as $item) {
+            $date = CarbonImmutable::parse($item['date'], $now->timezone);
+            if ($date->gt($now->startOfDay()) && $date->lte($now->startOfDay()->addDays(3))
+                && $date->lt(CarbonImmutable::parse(config('christmas_gallery.ends_at'), $now->timezone))
+                && is_file($this->path($item)) && is_file($this->path($item, true))) {
+                $dates[$item['date']] = [
+                    'date' => $item['date'],
+                    'date_label' => $date->locale('es')->translatedFormat('j \\d\\e F'),
+                ];
+            }
+        }
+        ksort($dates);
+        return array_values($dates);
     }
 
     public function released(): array
