@@ -1701,6 +1701,30 @@ class ExternalNewsIntakeService
 
     protected function extractServerInternalDate(mixed $message, string $rawHeaders): ?Carbon
     {
+        // Webklex does not expose INTERNALDATE as a Message attribute. Its generic
+        // FETCH parser can split the quoted timestamp; use the validated raw FETCH
+        // response, scoped to this UID, rather than accepting a date without its time.
+        if ($message instanceof \Webklex\PHPIMAP\Message) {
+            try {
+                $uid = (int) $message->getUid();
+                if ($uid > 0) {
+                    $response = $message->getClient()->getConnection()->fetch('INTERNALDATE', [$uid]);
+                    $response->validate();
+                    foreach ($response->getResponse() as $line) {
+                        if (is_string($line)
+                            && preg_match('/\bUID\s+(\d+)\b/i', $line, $uidMatch)
+                            && (int) $uidMatch[1] === $uid
+                            && preg_match('/\bINTERNALDATE\s+"(\d{1,2}-[A-Za-z]{3}-\d{4} \d{2}:\d{2}:\d{2} [+-]\d{4})"/i', $line, $dateMatch)) {
+                            $parsed = $this->parseDate($dateMatch[1]);
+                            if ($parsed !== null) return $parsed;
+                        }
+                    }
+                }
+            } catch (\Throwable) {
+                // Continue only to other explicit server-receipt evidence below.
+            }
+        }
+
         try {
             if (is_callable([$message, 'getInternalDate'])) {
                 $val = $message->getInternalDate();
@@ -1728,6 +1752,8 @@ class ExternalNewsIntakeService
         } catch (\Throwable) {
         }
 
+        $rawHeaders = str_replace(["\r\n", "\r"], "\n", $rawHeaders);
+        $rawHeaders = preg_replace('/\r?\n[\t ]+/', ' ', $rawHeaders) ?? $rawHeaders;
         if ($rawHeaders !== '' && preg_match('/^Received:\s*[^\r\n]*;\s*([^\r\n]+)$/im', $rawHeaders, $m)) {
             $parsed = $this->parseDate($m[1]);
             if ($parsed !== null) {
