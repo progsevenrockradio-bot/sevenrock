@@ -65,17 +65,17 @@
                             <img src="{{ $coverUrl }}" alt="Portada de {{ $master->nombre }}" class="h-full w-full object-cover">
                         </div>
 
-                        {{-- Acciones: Compartir / Copiar enlace y Descarga pública autorizada --}}
+                        {{-- Copiar el enlace estable directamente, sin abrir el menú del sistema --}}
                         <div class="mt-5 space-y-3">
                             <button
                                 type="button"
                                 id="btnShareEpisode"
-                                onclick="shareOrCopyEpisodeLink()"
+                                onclick="copyEpisodeLink()"
                                 class="lucille-button flex w-full items-center justify-center gap-2 text-center text-xs tracking-wider"
-                                aria-label="Compartir o copiar enlace del episodio"
+                                aria-label="Copiar enlace público del episodio"
                             >
                                 <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
-                                Compartir / Copiar enlace
+                                Copiar enlace
                             </button>
 
                             <p id="episodeShareFeedback" class="hidden text-center text-xs text-emerald-300" role="status" aria-live="polite">
@@ -83,8 +83,9 @@
                             </p>
 
                             <div id="episodeShareFallback" class="hidden">
-                                <label for="episodeCanonicalInput" class="sr-only">Enlace estable del episodio</label>
+                                <label for="episodeCanonicalInput" class="block text-xs text-base-content">Copia este enlace para compartir el episodio:</label>
                                 <input id="episodeCanonicalInput" type="text" readonly value="{{ $episodeCanonical }}" class="lucille-product-field w-full text-xs select-all">
+                                <p class="mt-1 text-xs text-base-content">Pulsa Ctrl+C o mantén pulsado el enlace y elige «Copiar».</p>
                             </div>
 
                             @if ($allowPublicDownload)
@@ -234,9 +235,8 @@
             }
         });
 
-        function shareOrCopyEpisodeLink() {
+        function copyEpisodeLink() {
             const shareUrl = @json($episodeCanonical);
-            const shareTitle = @json($master->nombre . ' #' . (int) $episode->numero_episodio . ' — ' . $episodeTitle);
             const feedback = document.getElementById('episodeShareFeedback');
             const fallback = document.getElementById('episodeShareFallback');
             const input = document.getElementById('episodeCanonicalInput');
@@ -249,13 +249,9 @@
                 }
             };
 
-            if (navigator.share) {
-                navigator.share({ title: shareTitle, url: shareUrl }).catch(() => {});
-                return;
-            }
-
             if (navigator.clipboard && window.isSecureContext) {
                 navigator.clipboard.writeText(shareUrl).then(() => {
+                    if (fallback) fallback.classList.add('hidden');
                     showCopied('Enlace copiado al portapapeles.');
                 }).catch(() => {
                     if (fallback) fallback.classList.remove('hidden');
