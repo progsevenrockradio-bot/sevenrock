@@ -71,8 +71,8 @@ class SetupPromotionalAutoPublishCommand extends Command
                 'slug'              => 'plugmetal',
                 'name'              => 'PlugMetal Press',
                 'organization_type' => 'agency',
-                'authorized_emails' => ['contacto@plugmetal.com', 'contato@plugmetal.com'],
-                'notes'             => 'Agencia de prensa metal (3 publicaciones previas con imagen). Direcciones exactas.',
+                'authorized_emails' => ['contacto@plugmetal.com', 'contato@plugmetal.com', 'asesoria@plugmetal.com'],
+                'notes'             => 'Agencia y asesoría de medios PlugMetal Magazine (direcciones exactas combinadas sin duplicar organización).',
             ],
             [
                 'slug'              => 'impulso-rock',
@@ -85,8 +85,8 @@ class SetupPromotionalAutoPublishCommand extends Command
                 'slug'              => 'reaction-management',
                 'name'              => 'Reaction Management',
                 'organization_type' => 'agency',
-                'authorized_emails' => ['radio@reaction-management.com'],
-                'notes'             => 'Management y promoción radiofónica (2 publicaciones previas con imagen). Dirección exacta.',
+                'authorized_emails' => ['radio@reaction-management.com', 'jay.burnett@reaction-management.com'],
+                'notes'             => 'Management y promoción radiofónica (conserva radio@ y combina jay.burnett@). Direcciones exactas.',
             ],
             [
                 'slug'              => 'vvision-agency',
@@ -114,7 +114,63 @@ class SetupPromotionalAutoPublishCommand extends Command
                 'name'              => 'Dazy Records',
                 'organization_type' => 'label',
                 'authorized_emails' => ['joe@dazyrecords.com'],
-                'notes'             => 'Sello rock (publicación previa con imagen). Dirección exacta.',
+                'notes'             => 'Sello rock Joe Lowe — Dazy Records. Dirección exacta.',
+            ],
+            [
+                'slug'              => 'tarja-virmakari-pr',
+                'name'              => 'Tarja Virmakari PR',
+                'organization_type' => 'agency',
+                'authorized_emails' => ['tarjaalphaomega@gmail.com'],
+                'notes'             => 'Agencia/PR Tarja Virmakari. Dirección exacta (nunca dominio gmail.com).',
+            ],
+            [
+                'slug'              => 'purple-sage-pr',
+                'name'              => 'Purple Sage PR',
+                'organization_type' => 'agency',
+                'authorized_emails' => ['purplesagepr@67511877.mailchimpapp.com'],
+                'notes'             => 'Purple Sage PR. Dirección exacta (nunca dominio mailchimpapp.com).',
+            ],
+            [
+                'slug'              => 'the-fish-factory',
+                'name'              => 'Prensa The Fish Factory',
+                'organization_type' => 'label',
+                'authorized_emails' => ['prensa@thefishfactory.es'],
+                'notes'             => 'Sello/prensa The Fish Factory. Dirección exacta.',
+            ],
+            [
+                'slug'              => 'reyes-del-rock',
+                'name'              => 'Reyes del Rock',
+                'organization_type' => 'promoter',
+                'authorized_emails' => ['raulreyeslml@gmail.com'],
+                'notes'             => 'Contacto editorial Reyes del Rock. Dirección exacta (nunca dominio gmail.com).',
+            ],
+            [
+                'slug'              => 'mxeffort',
+                'name'              => 'MxEffort',
+                'organization_type' => 'agency',
+                'authorized_emails' => ['maxeffortpro@11615428.brevosend.com'],
+                'notes'             => 'Promotora MxEffort. Dirección exacta (nunca dominio brevosend.com).',
+            ],
+            [
+                'slug'              => 'kostas-salomidis',
+                'name'              => 'Kostas Salomidis',
+                'organization_type' => 'promoter',
+                'authorized_emails' => ['kostassalomidis@yahoo.gr'],
+                'notes'             => 'Contacto PR Kostas Salomidis. Dirección exacta (nunca dominio yahoo.gr).',
+            ],
+            [
+                'slug'              => 'emma-scott-pluggin-baby',
+                'name'              => 'Emma Scott',
+                'organization_type' => 'agency',
+                'authorized_emails' => ['plugginbaby@haulix.com'],
+                'notes'             => 'Emma Scott — Pluggin Baby. Dirección exacta (nunca dominio haulix.com).',
+            ],
+            [
+                'slug'              => 'veronica-periodista-editorial',
+                'name'              => 'Verónica',
+                'organization_type' => 'promoter',
+                'authorized_emails' => ['periodistaeditorial@gmail.com'],
+                'notes'             => 'Contacto editorial Verónica. Dirección exacta (nunca dominio gmail.com).',
             ],
         ];
     }
@@ -137,23 +193,30 @@ class SetupPromotionalAutoPublishCommand extends Command
         $this->info("== Configuración de Publicación Automática Promocional [{$modeLabel}] ==");
 
         foreach ($catalog as $entry) {
-            $emailsList = implode(', ', $entry['authorized_emails']);
             if ($apply) {
+                $existing = EmailSenderSource::query()->where('slug', $entry['slug'])->first();
+                $mergedEmails = array_values(array_unique(array_filter(array_map(
+                    static fn ($mail): string => strtolower(trim((string) $mail)),
+                    array_merge($existing?->authorized_emails ?? [], $entry['authorized_emails'])
+                ))));
+                $emailsList = implode(', ', $mergedEmails);
+
                 EmailSenderSource::updateOrCreate(
                     ['slug' => $entry['slug']],
                     [
                         'name'                 => $entry['name'],
                         'organization_type'    => $entry['organization_type'],
-                        'authorized_emails'    => $entry['authorized_emails'],
+                        'authorized_emails'    => $mergedEmails,
                         'verified_domains'     => [], // Nunca autorizar dominios completos automáticamente
                         'status'               => 'authorized',
                         'auto_publish_allowed' => true,
-                        'authorized_at'        => now(),
+                        'authorized_at'        => $existing?->authorized_at ?? now(),
                         'notes'                => $entry['notes'],
                     ]
                 );
                 $this->line("  [OK] {$entry['name']} ({$entry['slug']}) -> {$emailsList}");
             } else {
+                $emailsList = implode(', ', $entry['authorized_emails']);
                 $this->line("  [DRY-RUN] {$entry['name']} ({$entry['slug']}) -> {$emailsList} (verified_domains=[])");
             }
         }

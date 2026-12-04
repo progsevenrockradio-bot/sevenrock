@@ -8,6 +8,8 @@ use App\Models\Concerns\Auditable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 class RadioProgram extends Model
@@ -21,6 +23,7 @@ class RadioProgram extends Model
     public const EDITORIAL_STATUS_APPROVED_AUTONOMOUS = 'approved_autonomous';
     public const EDITORIAL_STATUS_CHANGES_REQUESTED = 'changes_requested';
     public const EDITORIAL_STATUS_CANCELLED = 'cancelled';
+    public const DOWNLOAD_AVAILABILITY_DAYS = 7;
 
     protected $table = 'radio_programs';
 
@@ -70,6 +73,8 @@ class RadioProgram extends Model
         'editorial_checks',
         'editorial_ai_proposal',
         'editorial_approved_at',
+        'first_published_at',
+        'download_expires_at',
         'editorial_approved_by',
         'editorial_approved_version',
         'delivery_verified_at',
@@ -138,6 +143,8 @@ class RadioProgram extends Model
             'editorial_checks' => 'array',
             'editorial_ai_proposal' => 'array',
             'editorial_approved_at' => 'datetime',
+            'first_published_at' => 'datetime',
+            'download_expires_at' => 'datetime',
             'editorial_approved_by' => 'integer',
             'editorial_approved_version' => 'integer',
             'delivery_verified_at' => 'datetime',
@@ -463,9 +470,98 @@ class RadioProgram extends Model
         return $this->late_submission_authorized_by !== null && $this->late_submission_authorized_at !== null;
     }
 
-    public function isPublicDownloadAllowed(): bool
+    /**
+     * Fija por única vez la ventana inicial de descarga de 7 días desde la primera publicación
+     * pública del episodio (heredando el plazo original si otra versión de ese episodio ya fue publicada).
+     */
+    public function ensureInitialDownloadWindow(?\Carbon\CarbonInterface $publishedAt = null): bool
     {
-        return (bool) $this->allow_public_download && $this->isApproved() && $this->isProcessedInR2();
+        if (! \Illuminate\Support\Facades\Schema::hasColumn($this->getTable(), 'first_published_at')
+            || ! \Illuminate\Support\Facades\Schema::hasColumn($this->getTable(), 'download_expires_at')
+        ) {
+            return false;
+        }
+
+        if ($this->first_published_at !== null && $this->download_expires_at !== null) {
+            return false;
+        }
+
+        $lockKey = sprintf(
+            'podcast_download_window:%d:%d',
+            (int) ($this->master_program_id ?? 0),
+            (int) ($this->numero_episodio ?? 0)
+        );
+
+        return Cache::lock($lockKey, 15)->block(5, function () use ($publishedAt): bool {
+            return DB::transaction(function () use ($publishedAt): bool {
+                /** @var static|null $lockedSelf */
+                $lockedSelf = static::query()->whereKey($this->id)->lockForUpdate()->first();
+                if (! $lockedSelf) {
+                    return false;
+                }
+
+                if ($lockedSelf->first_published_at !== null && $lockedSelf->download_expires_at !== null) {
+                    $this->setRawAttributes($lockedSelf->getAttributes(), true);
+
+                    return false;
+                }
+
+                // Heredar ventana original si ya existió otra versión publicada del mismo programa y episodio
+                $priorPublished = static::query()
+                    ->where('master_program_id', $lockedSelf->master_program_id)
+                    ->where('numero_episodio', $lockedSelf->numero_episodio)
+                    ->where('id', '!=', $lockedSelf->id)
+                    ->whereNotNull('first_published_at')
+                    ->whereNotNull('download_expires_at')
+                    ->orderBy('first_published_at')
+                    ->lockForUpdate()
+                    ->first();
+
+                $firstAt = $priorPublished?->first_published_at
+                    ?? ($publishedAt ? \Illuminate\Support\Carbon::instance($publishedAt) : now());
+                $expiresAt = $priorPublished?->download_expires_at
+                    ?? $firstAt->copy()->addDays(self::DOWNLOAD_AVAILABILITY_DAYS);
+
+                $lockedSelf->forceFill([
+                    'first_published_at'  => $firstAt,
+                    'download_expires_at' => $expiresAt,
+                ])->saveQuietly();
+
+                $this->setRawAttributes($lockedSelf->getAttributes(), true);
+
+                return true;
+            });
+        });
+    }
+
+    public function isDownloadExpired(?\Carbon\CarbonInterface $at = null): bool
+    {
+        if ($this->download_expires_at === null) {
+            return false;
+        }
+
+        $checkAt = $at ? \Illuminate\Support\Carbon::instance($at) : now();
+
+        return $checkAt->getTimestamp() >= $this->download_expires_at->getTimestamp();
+    }
+
+    public function remainingDownloadSeconds(?\Carbon\CarbonInterface $at = null): ?int
+    {
+        if ($this->download_expires_at === null) {
+            return null;
+        }
+
+        $checkAt = $at ? \Illuminate\Support\Carbon::instance($at) : now();
+
+        return max(0, $this->download_expires_at->getTimestamp() - $checkAt->getTimestamp());
+    }
+
+    public function isPublicDownloadAllowed(?\Carbon\CarbonInterface $at = null): bool
+    {
+        return (bool) $this->allow_public_download
+            && $this->isApproved()
+            && $this->isProcessedInR2()
+            && ! $this->isDownloadExpired($at);
     }
 
     public function canConductorShareAndDownload(): bool

@@ -172,30 +172,24 @@ PROMPT;
     public static function getEditorialWritingPrompt(string $subject, array $extractedData): string
     {
         $factsJson = json_encode($extractedData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $houseGuide = EditorialStyleGuide::writingPromptRules();
+        $isolation = EditorialStyleGuide::EXTERNAL_DATA_ISOLATION_NOTICE;
 
         return <<<PROMPT
 Eres el redactor jefe y editor de noticias de Seven Rock Radio.
 Tu tarea es redactar una NOTICIA PERIODÍSTICA ORIGINAL en español, basada EXCLUSIVAMENTE en los hechos objetivos extraídos y verificados de la Etapa 1.
 
+{$isolation}
+
 HECHOS VERIFICADOS DE LA ETAPA 1:
 {$factsJson}
 
-REGLAS EDITORIALES Y VOZ DE LA CASA (Seven Rock Radio):
-1. Idioma y Tono:
-   - Español natural, profesional, directo y con energía rockera.
-   - Audiencia en España, Venezuela y Latinoamérica. Evita modismos locales cerrados.
-   - Sin sensacionalismo barato ni clichés promocionales (PROHIBIDO: "¡No te lo pierdas!", "¿Estás listo?", "En el mundo del rock...", "un viaje sonoro que no te dejará indiferente").
-2. Estructura recomendada:
-   - Titular ("title"): 6 a 12 palabras, directo, con nombre del artista/banda y el hecho principal. Máximo una exclamación si es un hito real. Conserva la ortografía real de los nombres artísticos.
-   - Extracto ("excerpt"): 150 a 180 caracteres, informativo y conciso.
-   - Cuerpo ("content"): Preferentemente 2 o 3 párrafos organizados (Dato duro ➔ Contexto ➔ Cierre de escucha en Seven Rock Radio), entre 120 y 220 palabras en total.
-3. Fidelidad a los Hechos (ANTI-ALUCINACIÓN):
-   - NO inventes declaraciones entre comillas que la banda no haya hecho.
-   - NO inventes fechas, discografías pasadas, colaboraciones ni miembros de la banda que no figuren en los hechos de la Etapa 1.
-   - Si la Etapa 1 indica datos ambiguos o faltantes, señálalo con honestidad periodística (ej. "La fecha de salida aún no ha sido precisada por la banda").
-   - Si la información es insuficiente para redactar una noticia completa, genera una advertencia editorial ("editorial_warning") clara indicando qué falta para que el editor humano decida.
-4. Seguridad:
-   - NO incluyas notas internas para periodistas, enlaces privados o información de contacto comercial de la agencia.
+{$houseGuide}
+
+ESTRUCTURA Y FORMATO:
+- Titular ("title"): propio, claro, concreto, con artista/banda y hecho principal.
+- Extracto ("excerpt"): 140 a 180 caracteres informativos, sin HTML ni eslóganes.
+- Cuerpo ("content"): desarrollo proporcional a los hechos reales confirmados (de 1 párrafo sólido a 3 párrafos limpios, sin relleno inventado ni notas privadas para prensa).
 
 Devuelve la respuesta estrictamente en formato JSON utilizando el esquema establecido.
 PROMPT;

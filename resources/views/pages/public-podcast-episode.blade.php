@@ -97,6 +97,24 @@
                                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
                                     Descargar MP3
                                 </a>
+                                @if (!empty($downloadExpiresAt))
+                                    <p class="text-center text-[11px] text-[#9a9a9a]">
+                                        Disponible para descarga hasta el {{ $downloadExpiresAt->copy()->timezone(config('app.timezone', 'Europe/Madrid'))->locale('es')->translatedFormat('d/m/Y H:i') }} ({{ config('app.timezone', 'Europe/Madrid') }}).
+                                    </p>
+                                @endif
+                            @elseif (!empty($downloadPermittedByAdmin) && !empty($downloadExpired))
+                                <div class="border border-[#2b2b2b] bg-[#151515] p-3 text-center text-xs text-[#b0b0b0]" role="status">
+                                    <p class="font-semibold text-[#dcdcdc]">El plazo de descarga de este episodio ha finalizado</p>
+                                    @if (!empty($latestEpisodeUrl))
+                                        <a href="{{ $latestEpisodeUrl }}" class="mt-2 inline-block text-[11px] uppercase tracking-[.14em] text-[#c32720] hover:underline">
+                                            Ir al episodio más reciente (#{{ (int) $latestEpisode->numero_episodio }}) &rarr;
+                                        </a>
+                                    @endif
+                                </div>
+                            @elseif (!empty($latestEpisodeUrl))
+                                <a href="{{ $latestEpisodeUrl }}" class="lucille-button flex w-full items-center justify-center text-center text-xs tracking-wider">
+                                    Escuchar episodio más reciente (#{{ (int) $latestEpisode->numero_episodio }}) &rarr;
+                                </a>
                             @endif
                         </div>
 

@@ -24,6 +24,7 @@ class EditorialIncidentManager
         $incidentType = $classification['incident_type'] ?? 'rectification_data';
         $priority = $classification['priority'] ?? 'medium';
         $targetPost = $correlation['target_post'] ?? null;
+        $targetBrief = $correlation['target_brief'] ?? null;
         $isConfident = (bool) ($correlation['is_confident'] ?? false);
         $isAmbiguous = (bool) ($correlation['is_ambiguous'] ?? false);
         $isSpoofed = (bool) ($correlation['is_spoofed'] ?? false);
@@ -32,11 +33,12 @@ class EditorialIncidentManager
         if ($isSpoofed) {
             $incident = $this->createIncidentRecord([
                 'post_id'              => $targetPost?->id,
+                'band_news_brief_id'   => $targetBrief?->id,
                 'source_message_id'    => $messageId,
-                'original_message_id'  => $targetPost?->source_message_id ?? null,
+                'original_message_id'  => $targetPost?->source_message_id ?? $targetBrief?->source_message_id,
                 'incident_type'        => 'suspected_impersonation',
                 'priority'             => 'high',
-                'post_previous_status' => $targetPost?->status ?? 'none',
+                'post_previous_status' => $targetPost?->status ?? $targetBrief?->status ?? 'none',
                 'action_taken'         => 'blocked_impersonation',
                 'correlation_score'    => $correlation['correlation_score'] ?? 0,
                 'correlation_evidence' => $correlation['evidences'] ?? [],
@@ -47,20 +49,48 @@ class EditorialIncidentManager
                 'action'        => 'blocked_impersonation',
                 'incident_id'   => $incident->id,
                 'target_post'   => $targetPost,
+                'target_brief'  => $targetBrief,
                 'halted'        => false,
                 'notes'         => 'Corrección bloqueada por remitente no autenticado (posible suplantación).',
             ];
         }
 
-        // 2. Si no hay post correlacionado o la coincidencia carece de alta certeza (evidencias insuficientes)
+        // 2. Correlación directa con un aviso breve (BandNewsBrief) en cualquier buzón
+        if (! $targetPost && $targetBrief && $isConfident) {
+            $incident = $this->createIncidentRecord([
+                'post_id'              => null,
+                'band_news_brief_id'   => $targetBrief->id,
+                'source_message_id'    => $messageId,
+                'original_message_id'  => $targetBrief->source_message_id,
+                'incident_type'        => $incidentType,
+                'priority'             => 'high',
+                'post_previous_status' => $targetBrief->status,
+                'action_taken'         => 'flagged_published_brief',
+                'correlation_score'    => $correlation['correlation_score'] ?? 0,
+                'correlation_evidence' => $correlation['evidences'] ?? [],
+                'detected_diff'        => $correlation['detected_diff'] ?? [],
+            ]);
+
+            return [
+                'action'        => 'flagged_published_brief',
+                'incident_id'   => $incident->id,
+                'target_post'   => null,
+                'target_brief'  => $targetBrief,
+                'halted'        => false,
+                'notes'         => "Incidencia de corrección/discrepancia generada sobre aviso breve ID {$targetBrief->id}; requiere revisión editorial.",
+            ];
+        }
+
+        // 3. Si no hay post correlacionado o la coincidencia carece de alta certeza (evidencias insuficientes)
         if (!$targetPost || !$isConfident) {
             $incident = $this->createIncidentRecord([
                 'post_id'              => $targetPost?->id,
+                'band_news_brief_id'   => $targetBrief?->id,
                 'source_message_id'    => $messageId,
-                'original_message_id'  => $targetPost?->source_message_id ?? null,
+                'original_message_id'  => $targetPost?->source_message_id ?? $targetBrief?->source_message_id,
                 'incident_type'        => $incidentType,
                 'priority'             => 'medium',
-                'post_previous_status' => $targetPost?->status ?? 'none',
+                'post_previous_status' => $targetPost?->status ?? $targetBrief?->status ?? 'none',
                 'action_taken'         => 'retained_ambiguous',
                 'correlation_score'    => $correlation['correlation_score'] ?? 0,
                 'correlation_evidence' => $correlation['evidences'] ?? [],
@@ -71,8 +101,9 @@ class EditorialIncidentManager
                 'action'        => 'retained_ambiguous',
                 'incident_id'   => $incident->id,
                 'target_post'   => $targetPost,
+                'target_brief'  => $targetBrief,
                 'halted'        => false,
-                'notes'         => 'Corrección ambigua conservada como borrador independiente para revisión.',
+                'notes'         => 'Corrección ambigua conservada como incidencia para revisión editorial.',
             ];
         }
 

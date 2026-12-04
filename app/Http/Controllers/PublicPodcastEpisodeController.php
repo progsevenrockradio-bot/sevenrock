@@ -41,12 +41,36 @@ class PublicPodcastEpisodeController extends Controller
             ->take(4)
             ->get();
 
+        $downloadExpired = $episode->isDownloadExpired();
+        $downloadExpiresAt = $episode->download_expires_at;
+
+        // Buscar un episodio publicado más reciente del mismo programa cuando exista
+        $newerEpisode = RadioProgram::query()
+            ->where('master_program_id', $master->id)
+            ->whereIn('editorial_status', [
+                RadioProgram::EDITORIAL_STATUS_APPROVED,
+                RadioProgram::EDITORIAL_STATUS_APPROVED_AUTONOMOUS,
+            ])
+            ->where('numero_episodio', '>', (int) $episode->numero_episodio)
+            ->orderByDesc('numero_episodio')
+            ->first();
+
+        $latestEpisodeUrl = $newerEpisode ? route('public.podcasts.episode', [
+            'programSlug' => $master->publicSlug(),
+            'episodeNumber' => (int) $newerEpisode->numero_episodio,
+        ]) : null;
+
         return view('pages.public-podcast-episode', [
             'master' => $master,
             'episode' => $episode,
             'coverUrl' => $coverUrl,
             'audioPlaybackUrl' => $audioPlaybackUrl,
             'allowPublicDownload' => $episode->isPublicDownloadAllowed(),
+            'downloadPermittedByAdmin' => (bool) $episode->allow_public_download,
+            'downloadExpired' => $downloadExpired,
+            'downloadExpiresAt' => $downloadExpiresAt,
+            'latestEpisode' => $newerEpisode,
+            'latestEpisodeUrl' => $latestEpisodeUrl,
             'otherPrograms' => $otherPrograms,
         ]);
     }
@@ -59,6 +83,11 @@ class PublicPodcastEpisodeController extends Controller
         // 1. Verificar permiso administrativo específico de descarga pública (desactivado por defecto)
         if (! $episode->allow_public_download) {
             abort(403, 'La descarga pública está deshabilitada por administración para este episodio.');
+        }
+
+        // 1b. Comprobar caducidad de 7 días en servidor en cada solicitud
+        if ($episode->isDownloadExpired()) {
+            abort(403, 'El plazo de descarga de este episodio ha finalizado.');
         }
 
         // 2. Verificar que exista el MP3 definitivo aprobado en Cloudflare R2 (nunca archivos de recepción/inbox)
@@ -83,11 +112,13 @@ class PublicPodcastEpisodeController extends Controller
             }
 
             $downloadFilename = $this->sanitizeDownloadFilename($episode->readableDownloadFilename());
+            $remainingSeconds = $episode->remainingDownloadSeconds();
+            $signedTtlSeconds = $remainingSeconds !== null ? min(600, max(1, $remainingSeconds)) : 600;
 
-            // URL temporal firmada directamente desde Cloudflare R2 sin pasar el audio por PHP
+            // URL temporal firmada directamente desde Cloudflare R2 sin superar el plazo restante ni pasar audio por PHP
             $temporaryUrl = Storage::disk('r2')->temporaryUrl(
                 $normalizedPath,
-                now()->addMinutes(10),
+                now()->addSeconds($signedTtlSeconds),
                 [
                     'ResponseContentDisposition' => sprintf('attachment; filename="%s"', $downloadFilename),
                     'ResponseContentType' => 'audio/mpeg',

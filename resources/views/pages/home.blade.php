@@ -659,6 +659,8 @@
     </x-sections.background-band>
     @endif
 
+    <x-home.band-news-briefs :briefs="$bandNewsBriefs ?? collect()" />
+
     <x-sections.background-band class="home-section-texture home-section-black">
         <div class="py-12 md:py-16">
             <x-ui.section-heading :title="$homeHeadings['send_message']['title']" :accent="$homeHeadings['send_message']['accent']" :subtitle="$homeHeadings['send_message']['subtitle']" />

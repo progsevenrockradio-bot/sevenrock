@@ -226,6 +226,18 @@ class EditorialAiPipeline
             ]);
         }
 
+        // ── 7.5 LIMPIEZA Y AUDITORÍA DE GUÍA EDITORIAL SEVEN ROCK RADIO ─────────
+        $styledDraft = \App\Support\EditorialStyleGuide::sanitizeAndAuditDraft($stage2Result, $facts);
+        if ($styledDraft['title'] !== '') {
+            $stage2Result['title'] = $styledDraft['title'];
+        }
+        if ($styledDraft['excerpt'] !== '') {
+            $stage2Result['excerpt'] = $styledDraft['excerpt'];
+        }
+        if ($styledDraft['content'] !== '') {
+            $stage2Result['content'] = $styledDraft['content'];
+        }
+
         // ── 8. VALIDACIÓN FINAL DE SEGURIDAD (FASE 3) ──────────────────────────────
         $finalDraftContent = $stage2Result['content'];
         $safetyReport = $this->safetyValidator->validateEditorialSafety([
@@ -235,6 +247,9 @@ class EditorialAiPipeline
         ]);
 
         $editorialWarning = $stage2Result['editorial_warning'] ?? null;
+        if (!empty($styledDraft['advisories'])) {
+            $editorialWarning = ($editorialWarning ? $editorialWarning . ' // ' : '') . implode(' | ', $styledDraft['advisories']);
+        }
         if (!empty($safetyReport['warnings'])) {
             $editorialWarning = ($editorialWarning ? $editorialWarning . ' // ' : '') . implode(' | ', $safetyReport['warnings']);
         }

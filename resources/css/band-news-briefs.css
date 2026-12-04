@@ -1,0 +1,97 @@
+@layer components {
+    .band-briefs-band {
+        border-top: 1px solid var(--color-base-300);
+        border-bottom: 1px solid var(--color-base-300);
+    }
+
+    .band-briefs-shell {
+        min-height: 74px;
+    }
+
+    .band-briefs-viewport {
+        overflow: hidden;
+        scrollbar-width: thin;
+        min-height: 60px;
+        display: flex;
+        align-items: center;
+    }
+
+    .band-briefs-track {
+        display: flex;
+        align-items: center;
+        gap: 1.5rem;
+        width: max-content;
+    }
+
+    .band-briefs-track--animate {
+        animation: band-briefs-marquee 58s linear infinite;
+        will-change: transform;
+    }
+
+    .band-briefs-band:hover .band-briefs-track--animate,
+    .band-briefs-band:focus-within .band-briefs-track--animate,
+    .band-briefs-track--paused {
+        animation-play-state: paused !important;
+    }
+
+    .band-briefs-item {
+        height: 54px;
+        flex: 0 0 auto;
+    }
+
+    .band-briefs-thumb {
+        width: 46px;
+        height: 46px;
+        flex: 0 0 46px;
+    }
+
+    .band-briefs-link {
+        white-space: nowrap;
+        flex: 0 0 auto;
+    }
+
+    @keyframes band-briefs-marquee {
+        0% {
+            transform: translate3d(0, 0, 0);
+        }
+        100% {
+            transform: translate3d(-50%, 0, 0);
+        }
+    }
+
+    @media (hover: none), (pointer: coarse), (max-width: 767px) {
+        .band-briefs-viewport {
+            overflow-x: auto;
+            -webkit-overflow-scrolling: touch;
+            scroll-snap-type: x proximity;
+        }
+
+        .band-briefs-track--animate {
+            animation: none !important;
+        }
+
+        .band-briefs-clone {
+            display: none !important;
+        }
+
+        .band-briefs-item {
+            scroll-snap-align: start;
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .band-briefs-viewport {
+            overflow-x: auto !important;
+        }
+
+        .band-briefs-track--animate {
+            animation: none !important;
+            transform: none !important;
+        }
+
+        .band-briefs-clone {
+            display: none !important;
+        }
+    }
+}
+

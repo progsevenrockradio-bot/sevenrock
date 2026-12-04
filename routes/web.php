@@ -74,6 +74,7 @@ Route::get('/navidad/estado', [\App\Http\Controllers\ChristmasGalleryController:
 Route::get('/navidad/vista-previa', [\App\Http\Controllers\ChristmasGalleryController::class, 'preview'])->name('christmas.preview');
 Route::get('/navidad/imagen/{id}/{size}', [\App\Http\Controllers\ChristmasGalleryController::class, 'image'])->name('christmas.image');
 Route::get('/navidad/homenaje/{id}', [\App\Http\Controllers\ChristmasGalleryController::class, 'show'])->name('christmas.show');
+Route::get('/novedades-bandas/{slug}', [\App\Http\Controllers\BandNewsBriefController::class, 'show'])->name('band-news-briefs.show');
 Route::get('/events', [SiteController::class, 'events'])->name('events');
 Route::redirect('/eventos', '/events');
 Route::get('/events/upcoming', [SiteController::class, 'upcomingEvents'])->name('events.upcoming');
@@ -236,6 +237,9 @@ Route::prefix('conductores')->name('conductor.')->group(function (): void {
         Route::put('/{radioProgram}', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'update'])->name('update');
         Route::post('/{radioProgram}/reintentar-aviso', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'retryNotification'])->name('retry-notification');
         Route::get('/{radioProgram}/descargar', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'download'])->name('download');
+        Route::post('/telegram/generar-enlace', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'generateTelegramLink'])->name('telegram.generate-link');
+        Route::post('/telegram/toggle', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'toggleTelegramNotifications'])->name('telegram.toggle');
+        Route::post('/telegram/desvincular', [\App\Http\Controllers\Conductor\ConductorEpisodeController::class, 'unlinkTelegram'])->name('telegram.unlink');
     });
 });
 

@@ -13,6 +13,7 @@ class EditorialIncident extends Model
 
     protected $fillable = [
         'post_id',
+        'band_news_brief_id',
         'source_message_id',
         'original_message_id',
         'incident_type',
@@ -38,6 +39,11 @@ class EditorialIncident extends Model
     public function post(): BelongsTo
     {
         return $this->belongsTo(Post::class);
+    }
+
+    public function bandNewsBrief(): BelongsTo
+    {
+        return $this->belongsTo(BandNewsBrief::class, 'band_news_brief_id');
     }
 
     public function resolver(): BelongsTo

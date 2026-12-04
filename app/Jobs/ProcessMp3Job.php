@@ -207,6 +207,17 @@ class ProcessMp3Job implements ShouldQueue
                 'size_bytes' => $processedSize,
             ]);
 
+            try {
+                $telegramNotifier = app(\App\Services\ProducerTelegramNotificationService::class);
+                $telegramNotifier->notifyTransition($freshProgram, \App\Models\ProducerTelegramNotification::EVENT_FINAL_AUDIO_READY);
+
+                if ($freshProgram->isApproved()) {
+                    $freshProgram->ensureInitialDownloadWindow();
+                    $telegramNotifier->notifyTransition($freshProgram->fresh(['masterProgram']) ?? $freshProgram, \App\Models\ProducerTelegramNotification::EVENT_EPISODE_PUBLISHED);
+                }
+            } catch (\Throwable) {
+            }
+
             if ($this->dispatchNextJobs) {
                 PodcastProcessed::dispatch($radioProgram->id);
             }

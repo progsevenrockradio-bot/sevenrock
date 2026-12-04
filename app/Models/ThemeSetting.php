@@ -46,6 +46,11 @@ class ThemeSetting extends Model
         'ai_daily_max_calls' => 'integer',
         'ai_prefilter_enabled' => 'bool',
         'podcast_editorial_general_guide' => 'array',
+        'external_news_intake_started_at' => 'datetime',
+        'external_news_brief_ttl_days' => 'integer',
+        'external_news_brief_daily_limit' => 'integer',
+        'external_news_notifications_enabled' => 'bool',
+        'external_news_promo_invite_enabled' => 'bool',
     ];
 
     protected $fillable = [
@@ -145,6 +150,12 @@ class ThemeSetting extends Model
         'ai_prefilter_keywords',
         'ai_prefilter_promo_domains',
         'podcast_editorial_general_guide',
+        'external_news_intake_started_at',
+        'external_news_brief_ttl_days',
+        'external_news_brief_daily_limit',
+        'external_news_notifications_enabled',
+        'external_news_notification_test_recipient',
+        'external_news_promo_invite_enabled',
     ];
 
     public static function defaultPodcastEditorialGuide(): array

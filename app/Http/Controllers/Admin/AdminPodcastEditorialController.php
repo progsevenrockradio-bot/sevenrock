@@ -346,7 +346,12 @@ class AdminPodcastEditorialController extends Controller
                 $radioProgram->biografia_invitado = trim((string) ($data['biografia_invitado'] ?? '')) ?: null;
             }
             if (! empty($data['schedule_inclusion_status'])) {
+                $previousScheduleStatus = (string) ($radioProgram->schedule_inclusion_status ?? '');
                 $radioProgram->schedule_inclusion_status = (string) $data['schedule_inclusion_status'];
+                $scheduleJustConfirmed = in_array($radioProgram->schedule_inclusion_status, ['scheduled_verified', 'scheduled_in_radioboss'], true)
+                    && ! in_array($previousScheduleStatus, ['scheduled_verified', 'scheduled_in_radioboss'], true);
+            } else {
+                $scheduleJustConfirmed = false;
             }
 
             // Si se solicita actualizar portada de la ficha pública (sheet_only) post-entrega
@@ -370,6 +375,16 @@ class AdminPodcastEditorialController extends Controller
             }
 
             $radioProgram->save();
+
+            if ($scheduleJustConfirmed) {
+                try {
+                    app(\App\Services\ProducerTelegramNotificationService::class)->notifyTransition(
+                        $radioProgram->fresh(['masterProgram']) ?? $radioProgram,
+                        \App\Models\ProducerTelegramNotification::EVENT_RADIOBOSS_INCLUDED
+                    );
+                } catch (\Throwable) {
+                }
+            }
 
             $this->auditService->record($radioProgram, 'ADMIN_EDITORIAL_POST_DELIVERY_UPDATED', 'El administrador actualizó los datos editoriales de un episodio ya entregado.', [
                 'admin_id' => Auth::id(),
@@ -438,8 +453,12 @@ class AdminPodcastEditorialController extends Controller
         if (array_key_exists('biografia_invitado', $data)) {
             $radioProgram->biografia_invitado = trim((string) ($data['biografia_invitado'] ?? '')) ?: null;
         }
+        $previousScheduleStatus2 = (string) ($radioProgram->schedule_inclusion_status ?? '');
+        $scheduleJustConfirmed2 = false;
         if (! empty($data['schedule_inclusion_status'])) {
             $radioProgram->schedule_inclusion_status = (string) $data['schedule_inclusion_status'];
+            $scheduleJustConfirmed2 = in_array($radioProgram->schedule_inclusion_status, ['scheduled_verified', 'scheduled_in_radioboss'], true)
+                && ! in_array($previousScheduleStatus2, ['scheduled_verified', 'scheduled_in_radioboss'], true);
         }
 
         $shouldReprocessMp3 = false;
@@ -495,6 +514,16 @@ class AdminPodcastEditorialController extends Controller
         $radioProgram->delivery_metadata = $metadata;
         $radioProgram->editorial_checks = $this->editorialService->evaluateSubmission($radioProgram, $master);
         $radioProgram->save();
+
+        if ($scheduleJustConfirmed2) {
+            try {
+                app(\App\Services\ProducerTelegramNotificationService::class)->notifyTransition(
+                    $radioProgram->fresh(['masterProgram']) ?? $radioProgram,
+                    \App\Models\ProducerTelegramNotification::EVENT_RADIOBOSS_INCLUDED
+                );
+            } catch (\Throwable) {
+            }
+        }
 
         $this->auditService->record($radioProgram, 'ADMIN_EDITORIAL_UPDATED', 'El administrador actualizó los datos editoriales del episodio.', [
             'admin_id' => Auth::id(),
@@ -816,6 +845,15 @@ class AdminPodcastEditorialController extends Controller
                 (string) $adminUser->email,
                 true,
             );
+        } elseif ($episode->isProcessedInR2()) {
+            $episode->ensureInitialDownloadWindow();
+            try {
+                app(\App\Services\ProducerTelegramNotificationService::class)->notifyTransition(
+                    $episode->fresh(['masterProgram']) ?? $episode,
+                    \App\Models\ProducerTelegramNotification::EVENT_EPISODE_PUBLISHED
+                );
+            } catch (\Throwable) {
+            }
         }
     }
 }

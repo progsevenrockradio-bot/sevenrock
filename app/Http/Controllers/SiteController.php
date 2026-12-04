@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\ContactFormRequest;
 use App\Models\Album;
+use App\Models\BandNewsBrief;
 use App\Models\Event;
 use App\Models\GalleryImage;
 use App\Models\MasterProgram;
@@ -57,6 +58,7 @@ class SiteController extends Controller
             'featuredVideos' => $featuredVideos,
             'galleryImages'   => $galleryImages,
             'posts'           => $this->latestPosts($noticiasRock),
+            'bandNewsBriefs'  => $this->homeBandNewsBriefs(),
             'noticiasRock'    => $noticiasRock,
             'efemerides'      => $efemerides,
             'newReleases'     => $newReleases,
@@ -89,6 +91,27 @@ class SiteController extends Controller
         }
 
         return $payload;
+    }
+
+    /**
+     * Fetch active brief band announcements for the «Novedades de bandas» strip.
+     */
+    private function homeBandNewsBriefs(): \Illuminate\Support\Collection
+    {
+        return $this->safeValue(function () {
+            if (! Schema::hasTable('band_news_briefs')) {
+                return collect();
+            }
+
+            BandNewsBrief::expireElapsed();
+
+            return BandNewsBrief::query()
+                ->visibleOnHome()
+                ->orderByDesc('published_at')
+                ->orderByDesc('id')
+                ->take(20)
+                ->get();
+        }, collect());
     }
 
     /**

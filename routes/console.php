@@ -405,6 +405,13 @@ Schedule::command('emails:process --only-dv1')
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/emails-process.log'));
 
+// Circuito independiente de noticias externas y avisos breves (press.sevenrockradio@gmail.com y sevenrockradio@gmail.com)
+Schedule::command('emails:process-external-news')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/external-news-intake.log'));
+
 // Recuperación técnica acotada y reevaluación individual de imágenes pendientes (HTTP 429 / fallos temporales)
 Artisan::command('editorial:recover-pending {--limit=8 : Máximo de piezas por ronda} {--post= : ID de una pieza concreta}', function () {
     $service = app(\App\Services\EditorialRecoveryService::class);
@@ -498,3 +505,8 @@ Schedule::command('releases:telegram-digest')->everyFiveMinutes()->withoutOverla
 Schedule::command('releases:poll-intake')->everyFifteenMinutes()->withoutOverlapping();
 
 Schedule::command('releases:notify-promoters')->everyFiveMinutes()->withoutOverlapping();
+
+// Recuperación controlada de avisos privados fallidos a productores (sin reenviar estados inciertos)
+Schedule::call(function (): void {
+    app(\App\Services\ProducerTelegramNotificationService::class)->retryFailedNotifications();
+})->name('producer-telegram-retry')->everyFiveMinutes()->withoutOverlapping();

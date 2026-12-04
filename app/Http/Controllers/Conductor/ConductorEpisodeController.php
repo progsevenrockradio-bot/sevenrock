@@ -9,12 +9,14 @@ use App\Jobs\ProcessMp3Job;
 use App\Mail\PodcastEditorialReviewMail;
 use App\Models\ConductorUploadAuthorization;
 use App\Models\MasterProgram;
+use App\Models\ProducerTelegramNotification;
 use App\Models\RadioProgram;
 use App\Models\ThemeSetting;
 use App\Models\User;
 use App\Services\FileUploadService;
 use App\Services\PodcastEditorialReviewService;
 use App\Services\PodcastPipelineAuditService;
+use App\Services\ProducerTelegramNotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -277,12 +279,62 @@ class ConductorEpisodeController extends Controller
             ->orderByDesc('id')
             ->paginate(15);
 
+        $telegramService = app(ProducerTelegramNotificationService::class);
+
         return view('conductor.episodes.index', [
             'user' => $user,
             'conductor' => $user,
             'authorizedPrograms' => $authorizedPrograms,
             'episodes' => $episodes,
+            'telegramLink' => $telegramService->getLinkForUser($user),
+            'telegramBotUsername' => $telegramService->resolveBotUsername(),
         ]);
+    }
+
+    public function generateTelegramLink(ProducerTelegramNotificationService $telegramService): RedirectResponse
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $issued = $telegramService->createSingleUseLinkToken($user);
+
+        return redirect()
+            ->route('conductor.episodes.index')
+            ->with('telegram_link_token_data', [
+                'deep_link'  => $issued['deep_link'],
+                'command'    => $issued['command'],
+                'expires_at' => $issued['expires_at']->locale('es')->translatedFormat('d/m/Y H:i'),
+            ])
+            ->with('status', 'Enlace único de vinculación con Telegram generado (válido durante 15 minutos).');
+    }
+
+    public function toggleTelegramNotifications(Request $request, ProducerTelegramNotificationService $telegramService): RedirectResponse
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $link = $telegramService->getLinkForUser($user);
+        if (! $link || ! $link->isLinked()) {
+            return redirect()->route('conductor.episodes.index')->withErrors([
+                'telegram' => 'Primero debes vincular tu cuenta con @SevenRock_Bot.',
+            ]);
+        }
+
+        $next = $request->has('enabled') ? $request->boolean('enabled') : ! $link->notifications_enabled;
+        $telegramService->toggleNotifications($user, $next);
+
+        return redirect()
+            ->route('conductor.episodes.index')
+            ->with('status', $next ? 'Avisos privados de Telegram activados.' : 'Avisos privados de Telegram desactivados.');
+    }
+
+    public function unlinkTelegram(ProducerTelegramNotificationService $telegramService): RedirectResponse
+    {
+        /** @var User $user */
+        $user = Auth::user();
+        $telegramService->unlink($user);
+
+        return redirect()
+            ->route('conductor.episodes.index')
+            ->with('status', 'Cuenta de Telegram desvinculada correctamente.');
     }
 
     public function deliveries(Request $request): View
@@ -703,6 +755,14 @@ class ConductorEpisodeController extends Controller
         ]);
 
         $notificationResult = $this->dispatchEditorialSubmissionNotifications($episode, $user, false);
+
+        try {
+            app(ProducerTelegramNotificationService::class)->notifyTransition(
+                $episode,
+                ProducerTelegramNotification::EVENT_DELIVERY_RECEIVED
+            );
+        } catch (\Throwable) {
+        }
 
         return redirect()
             ->route('conductor.episodes.show', $episode)

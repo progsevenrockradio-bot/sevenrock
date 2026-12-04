@@ -91,6 +91,62 @@
             </div>
         </section>
 
+        {{-- Avisos privados en Telegram (@SevenRock_Bot) --}}
+        @php
+            $tgSessionData = session('telegram_link_token_data');
+            $isTgLinked = isset($telegramLink) && $telegramLink && $telegramLink->isLinked();
+        @endphp
+        <section class="border border-[#2b2b2b] bg-[#101012] p-6" aria-labelledby="conductor-telegram-heading">
+            <div class="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                    <p class="text-[11px] uppercase tracking-[.22em] text-[#c32720]">Notificaciones privadas</p>
+                    <h2 id="conductor-telegram-heading" class="font-display text-lg uppercase tracking-[.12em] text-[#dcdcdc]">
+                        Avisos por Telegram ({{ '@' . ($telegramBotUsername ?? 'SevenRock_Bot') }})
+                    </h2>
+                    <p class="mt-1 text-xs text-[#9a9a9a]">
+                        Recibe únicamente avisos de transición confirmada sobre tus episodios (recepción, audio definitivo listo y publicación pública).
+                    </p>
+                </div>
+
+                @if ($isTgLinked)
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1 text-xs text-emerald-200">
+                            Vinculado{{ $telegramLink->telegram_username ? ' (@' . $telegramLink->telegram_username . ')' : '' }}
+                        </span>
+                        <form action="{{ route('conductor.episodes.telegram.toggle') }}" method="POST">
+                            @csrf
+                            <input type="hidden" name="enabled" value="{{ $telegramLink->notifications_enabled ? '0' : '1' }}">
+                            <button type="submit" class="lucille-button text-xs">
+                                {{ $telegramLink->notifications_enabled ? 'Desactivar avisos' : 'Activar avisos' }}
+                            </button>
+                        </form>
+                        <form action="{{ route('conductor.episodes.telegram.unlink') }}" method="POST">
+                            @csrf
+                            <button type="submit" class="lucille-button text-xs">Desvincular</button>
+                        </form>
+                    </div>
+                @else
+                    <form action="{{ route('conductor.episodes.telegram.generate-link') }}" method="POST">
+                        @csrf
+                        <button type="submit" class="lucille-button-solid text-xs">Conectar Telegram</button>
+                    </form>
+                @endif
+            </div>
+
+            @if (!empty($tgSessionData))
+                <div class="mt-4 border border-[#2b2b2b] bg-[#151515] p-4 space-y-2 text-xs text-[#dcdcdc]">
+                    <p class="font-semibold">Enlace único de vinculación (caduca el {{ $tgSessionData['expires_at'] }}):</p>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <a href="{{ $tgSessionData['deep_link'] }}" target="_blank" rel="noopener noreferrer" class="lucille-button-solid text-xs">
+                            Abrir {{ '@' . ($telegramBotUsername ?? 'SevenRock_Bot') }} en Telegram ↗
+                        </a>
+                        <code class="rounded bg-black/60 px-2.5 py-1 text-[11px] text-[#f0f0f0] select-all">{{ $tgSessionData['command'] }}</code>
+                    </div>
+                    <p class="text-[#9a9a9a]">Pulsa «Iniciar» en Telegram después de abrir el enlace para asociar este chat a tu cuenta.</p>
+                </div>
+            @endif
+        </section>
+
         <section class="border border-[#2b2b2b] bg-[#101012] p-6">
             <h2 class="font-display text-lg uppercase tracking-[.12em] text-[#dcdcdc]">Mis Programas Autorizados</h2>
             <div class="mt-4 grid gap-4 md:grid-cols-2">

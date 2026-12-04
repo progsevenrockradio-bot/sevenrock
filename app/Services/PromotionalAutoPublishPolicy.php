@@ -84,17 +84,29 @@ class PromotionalAutoPublishPolicy
         }
 
         $sourceName = $source?->name;
+        $allowFirstTimeBand = ! empty($context['allow_first_time_band']);
 
-        if (! $source instanceof EmailSenderSource || ! $source->isAuthorized()) {
+        if ($source instanceof EmailSenderSource && ! $source->isAuthorized()) {
             return $this->hold(
-                'needs_review',
-                "El remitente ({$senderEmail}) no pertenece a una fuente promocional autorizada.",
-                'Revisar el contenido en la bandeja editorial y, si corresponde, autorizar la fuente en Fuentes de Correo.',
+                $source->isBlocked() ? 'held_security' : 'needs_review',
+                "La fuente «{$source->name}» ({$senderEmail}) se encuentra en estado «{$source->status}» y no puede autopublicarse.",
+                'Revisar la ficha de la fuente en Fuentes de Correo y aprobar manualmente si procede.',
                 $sourceName
             );
         }
 
-        if (! $source->auto_publish_allowed) {
+        if (! $source instanceof EmailSenderSource) {
+            if (! $allowFirstTimeBand) {
+                return $this->hold(
+                    'needs_review',
+                    "El remitente ({$senderEmail}) no pertenece a una fuente promocional autorizada.",
+                    'Revisar el contenido en la bandeja editorial y, si corresponde, autorizar la fuente en Fuentes de Correo.',
+                    null
+                );
+            }
+
+            $sourceName = trim((string) ($context['band_source_name'] ?? 'Banda nueva verificada por mensaje'));
+        } elseif (! $source->auto_publish_allowed) {
             return $this->hold(
                 'needs_review',
                 "La fuente autorizada «{$source->name}» no tiene habilitada la publicación automática.",

@@ -10,8 +10,9 @@ class EditorialCorrectionClassifier
      * Patrones de Fe de Erratas y Corrección de Datos.
      */
     protected const PATTERNS_RECTIFICATION = [
-        '/\b(?:fe\s+de\s+erratas?|correcci[oó]n|rectificaci[oó]n|correction|amendment|errata)\b/iu',
-        '/\b(?:cambio\s+de\s+(?:fecha|sala|recinto|horario|ubicaci[oó]n))\b/iu',
+        '/\b(?:fe\s+de\s+erratas?|correcci[oó]n|rectificaci[oó]n|correction|amendment|errata|corrigendum)\b/iu',
+        '/\b(?:versi[oó]n\s+actualizada|nota\s+corregida|comunicado\s+corregido|datos\s+corregidos)\b/iu',
+        '/\b(?:cambio\s+de\s+(?:fecha|sala|recinto|horario|ubicaci[oó]n|t[ií]tulo))\b/iu',
         '/\b(?:venue\s+change|date\s+change|rescheduled)\b/iu',
         '/\b(?:en\s+lugar\s+de|instead\s+of)\b/iu',
     ];
@@ -41,7 +42,7 @@ class EditorialCorrectionClassifier
      * Patrones de Actualización Legítima Progresiva.
      */
     protected const PATTERNS_UPDATE = [
-        '/\b(?:updated\s+press\s+release|comunicado\s+actualizado|nota\s+actualizada)\b/iu',
+        '/\b(?:updated\s+(?:press\s+release|version)|comunicado\s+actualizado|nota\s+actualizada|versi[oó]n\s+actualizada)\b/iu',
         '/\b(?:nuevas\s+fechas\s+a[ñn]adidas|new\s+dates\s+added)\b/iu',
         '/\b(?:videoclip\s+oficial\s+ya\s+disponible|official\s+video\s+now\s+available)\b/iu',
         '/\b(?:revelada\s+la\s+portada|cover\s+art\s+revealed)\b/iu',
