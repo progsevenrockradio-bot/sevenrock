@@ -102,6 +102,12 @@
             @php
                 $title = trim((string) data_get($item, 'title', ''));
                 $date = trim((string) (data_get($item, 'date_compact') ?: data_get($item, 'date', '')));
+                $excerpt = data_get($item, 'excerpt');
+                $compactExcerpt = \App\Models\Post::sanitizeExcerpt(
+                    is_string($excerpt) ? $excerpt : null,
+                    is_array($excerpt) ? $excerpt : null,
+                    145
+                );
                 $rawImage = trim((string) data_get($item, 'image', ''));
                 $hasImage = (bool) data_get($item, 'has_image', $rawImage !== '');
                 $imageAlt = trim((string) data_get($item, 'image_alt', $title));
@@ -109,22 +115,29 @@
                 $imageUrl = $hasImage && $rawImage !== ''
                     ? (\App\Support\PublicMediaUrl::normalizePublicUrl($rawImage) ?: $rawImage)
                     : null;
+                $hasReveal = (bool) ($hasImage && $imageUrl && $compactExcerpt !== '');
             @endphp
             <a
                 href="{{ $url }}"
                 data-carousel-card
-                class="latest-news-carousel-card"
+                class="latest-news-carousel-card sevenrock-card-motion {{ $hasReveal ? 'latest-news-carousel-card--has-reveal' : '' }}"
                 aria-label="{{ $title }}"
             >
-                <div class="latest-news-carousel-thumb">
+                <div class="latest-news-carousel-thumb {{ $hasReveal ? 'sevenrock-card-motion-frame' : '' }}">
                     @if ($hasImage && $imageUrl)
+                        @if ($compactExcerpt !== '')
+                            <div class="sevenrock-card-motion-reveal sevenrock-card-motion-reveal--compact-news latest-news-carousel-reveal" aria-hidden="true">
+                                <p class="sevenrock-card-motion-reveal-text latest-news-carousel-reveal-text">{{ $compactExcerpt }}</p>
+                            </div>
+                        @endif
                         <img
                             src="{{ $imageUrl }}"
                             alt="{{ $imageAlt }}"
+                            class="{{ $hasReveal ? 'sevenrock-card-motion-media' : '' }}"
                             style="object-position: {{ \App\Models\Post::resolveObjectPosition($item) }};"
                             loading="lazy"
                             decoding="async"
-                            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex';"
+                            onerror="this.style.display='none'; this.nextElementSibling.style.display='flex'; const card = this.closest('[data-carousel-card]'); if (card) card.classList.remove('latest-news-carousel-card--has-reveal');"
                         >
                         <div class="latest-news-carousel-fallback" style="display: none;" aria-hidden="true">
                             Seven Rock Radio

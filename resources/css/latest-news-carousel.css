@@ -56,10 +56,14 @@
     }
 
     .latest-news-carousel-btn:focus-visible,
-    .latest-news-carousel-track:focus-visible,
-    .latest-news-carousel-card:focus-visible {
+    .latest-news-carousel-track:focus-visible {
         outline: 2px solid var(--color-lucille-accent);
         outline-offset: 2px;
+    }
+
+    .latest-news-carousel-card:focus-visible {
+        outline: 2px solid var(--color-lucille-accent);
+        outline-offset: -2px;
     }
 
     .latest-news-carousel-track {
@@ -93,7 +97,7 @@
         background: var(--color-lucille-surface);
         border: 1px solid color-mix(in srgb, var(--color-lucille-line) 32%, transparent);
         text-decoration: none;
-        transition: border-color 180ms ease, transform 180ms ease;
+        transition: border-color 180ms ease;
     }
 
     @media (min-width: 640px) {
@@ -109,9 +113,9 @@
         }
     }
 
-    .latest-news-carousel-card:hover {
+    .latest-news-carousel-card:hover,
+    .latest-news-carousel-card:focus-visible {
         border-color: var(--color-lucille-accent);
-        transform: translateY(-2px);
     }
 
     .latest-news-carousel-thumb {
@@ -127,14 +131,19 @@
         height: 100%;
         object-fit: cover;
         display: block;
+    }
+
+    .latest-news-carousel-thumb img:not(.sevenrock-card-motion-media) {
         transition: transform 240ms ease;
     }
 
-    .latest-news-carousel-card:hover .latest-news-carousel-thumb img {
+    .latest-news-carousel-card:not(.latest-news-carousel-card--has-reveal):hover .latest-news-carousel-thumb img {
         transform: scale(1.03);
     }
 
     .latest-news-carousel-fallback {
+        position: relative;
+        z-index: 2;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -178,8 +187,66 @@
         overflow-wrap: anywhere;
     }
 
-    .latest-news-carousel-card:hover .latest-news-carousel-title {
+    .latest-news-carousel-card:hover .latest-news-carousel-title,
+    .latest-news-carousel-card:focus-visible .latest-news-carousel-title {
         color: var(--color-primary-content);
+    }
+
+    .latest-news-carousel-card .latest-news-carousel-reveal.sevenrock-card-motion-reveal {
+        padding: 0.65rem 0.75rem 3.4rem;
+        background:
+            radial-gradient(
+                circle at top left,
+                color-mix(in srgb, var(--color-lucille-accent) 18%, transparent),
+                transparent 65%
+            ),
+            var(--color-lucille-surface);
+        color: var(--color-lucille-heading);
+    }
+
+    .latest-news-carousel-card .latest-news-carousel-reveal-text.sevenrock-card-motion-reveal-text {
+        margin: 0;
+        font-size: 0.74rem;
+        line-height: 1.4;
+        color: color-mix(in srgb, var(--color-primary-content) 88%, var(--color-lucille-heading));
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 4;
+        line-clamp: 4;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+    }
+
+    @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) and (min-width: 768px) {
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:hover .sevenrock-card-motion-media,
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:focus-within .sevenrock-card-motion-media,
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:focus-visible .sevenrock-card-motion-media {
+            transform: translate3d(8px, 66%, 0) rotate(-3deg);
+            border-radius: 8px;
+            box-shadow: 0 -8px 20px color-mix(in srgb, var(--color-base-100) 70%, transparent);
+        }
+
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:hover .sevenrock-card-motion-reveal,
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:focus-within .sevenrock-card-motion-reveal,
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:focus-visible .sevenrock-card-motion-reveal {
+            opacity: 1;
+        }
+    }
+
+    @media (hover: none), (pointer: coarse), (max-width: 767px), (prefers-reduced-motion: reduce) {
+        .latest-news-carousel-card .latest-news-carousel-reveal.sevenrock-card-motion-reveal {
+            display: none !important;
+            opacity: 0 !important;
+        }
+
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:hover .sevenrock-card-motion-media,
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:focus-within .sevenrock-card-motion-media,
+        .latest-news-carousel-card.latest-news-carousel-card--has-reveal.sevenrock-card-motion:focus-visible .sevenrock-card-motion-media {
+            transform: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            transition: none !important;
+        }
     }
 
     .latest-news-carousel-date {

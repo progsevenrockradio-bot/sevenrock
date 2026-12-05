@@ -355,6 +355,7 @@ class HomeNewsBlocksSeparationTest extends TestCase
             $promoPosts[] = $this->createPostWithMeta([
                 'title'          => sprintf('Lanzamiento Rock Promo #%02d', $i),
                 'slug'           => sprintf('lanzamiento-rock-promo-%02d', $i),
+                'excerpt'        => sprintf('Resumen breve promocional exclusivo #%02d del lanzamiento de rock.', $i),
                 'published_at'   => now()->subHours(20 - $i),
                 'author_email'   => 'press@agency-rock.example',
                 'source_subject' => sprintf('Release #%02d', $i),
@@ -415,6 +416,15 @@ class HomeNewsBlocksSeparationTest extends TestCase
         $this->assertNotSame('', $carouselChunk);
         $this->assertStringNotContainsString('setInterval', $carouselChunk);
         $this->assertStringNotContainsString('autoplay', $carouselChunk);
+        $this->assertStringContainsString('sevenrock-card-motion', $carouselChunk);
+        $this->assertStringContainsString('sevenrock-card-motion-frame', $carouselChunk);
+        $this->assertStringContainsString('sevenrock-card-motion-reveal', $carouselChunk);
+        $this->assertStringContainsString('sevenrock-card-motion-media', $carouselChunk);
+        $this->assertStringContainsString('latest-news-carousel-card--has-reveal', $carouselChunk);
+        $this->assertSame(
+            1,
+            substr_count($carouselChunk, 'Resumen breve promocional exclusivo #15 del lanzamiento de rock.')
+        );
 
         // Comprobar apertura real del primer y último enlace del carrusel
         $this->get($carouselPosts[0]['url'])->assertOk();
