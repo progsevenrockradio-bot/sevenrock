@@ -755,6 +755,7 @@ class ExternalNewsIntakeService
                 $replyToEmail,
                 $sourceEntity,
                 $isAuthenticated,
+                $isSpoofing,
                 $subject,
                 $rawBody,
                 $cleanText,
@@ -837,6 +838,7 @@ class ExternalNewsIntakeService
                         replyToEmail: $replyToEmail,
                         sourceEntity: $sourceEntity,
                         isAuthenticated: $isAuthenticated,
+                        isSpoofing: $isSpoofing,
                         subject: $subject,
                         rawBody: $rawBody,
                         eval: $eval,
@@ -863,6 +865,7 @@ class ExternalNewsIntakeService
                     replyToEmail: $replyToEmail,
                     sourceEntity: $sourceEntity,
                     isAuthenticated: $isAuthenticated,
+                    isSpoofing: $isSpoofing,
                     subject: $subject,
                     rawBody: $rawBody,
                     cleanText: $cleanText,
@@ -969,7 +972,8 @@ class ExternalNewsIntakeService
         ThemeSetting $settings,
         array $retryPayload,
         ?BandNewsBrief $existingEmbargoedBrief,
-        array $messageData
+        array $messageData,
+        bool $isSpoofing = false
     ): array {
         // Respetar estado de EmailSenderSource (suspendida, pendiente o auto_publish_allowed=false) también en avisos breves
         $sourceBlockReason = null;
@@ -1161,8 +1165,10 @@ class ExternalNewsIntakeService
                 'reply_to_email'   => $replyToEmail,
                 'contact_name'     => $senderName,
                 'band_name'        => $bandName,
+                'topic'            => $eval['release_title'] ?? null,
                 'source'           => $sourceEntity,
                 'is_authenticated' => $isAuthenticated,
+                'is_spoofing'      => $isSpoofing,
             ]);
         }
 
@@ -1205,7 +1211,8 @@ class ExternalNewsIntakeService
         ThemeSetting $settings,
         array $retryPayload,
         ?BandNewsBrief $briefToPromote,
-        array $messageData
+        array $messageData,
+        bool $isSpoofing = false
     ): array {
         $postsLimit = max(1, (int) ($settings->email_daily_posts_limit ?? self::DEFAULT_EFFECTIVE_DAILY_POSTS_LIMIT));
         $postsCreatedToday = Post::query()
@@ -1464,8 +1471,10 @@ class ExternalNewsIntakeService
                 'reply_to_email'   => $replyToEmail,
                 'contact_name'     => $senderName,
                 'band_name'        => $facts['artist_name'] ?? $bandName,
+                'topic'            => $facts['release_title'] ?? ($eval['release_title'] ?? null),
                 'source'           => $sourceEntity,
                 'is_authenticated' => $isAuthenticated,
+                'is_spoofing'      => $isSpoofing,
             ]);
         }
 

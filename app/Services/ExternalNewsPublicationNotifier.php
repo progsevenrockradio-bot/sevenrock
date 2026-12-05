@@ -12,6 +12,7 @@ use App\Models\Post;
 use App\Models\ThemeSetting;
 use Illuminate\Http\Request as HttpRequest;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
@@ -55,15 +56,19 @@ class ExternalNewsPublicationNotifier
 
     public const MAX_RETRY_ATTEMPTS = 3;
     public const STALE_SENDING_MINUTES = 15;
+    public const PUBLIC_URL_CHECK_CONNECT_TIMEOUT_SECONDS = 2;
+    public const PUBLIC_URL_CHECK_TIMEOUT_SECONDS = 4;
 
     /**
      * @param array{
      *   sender_email?: ?string,
      *   contact_name?: ?string,
      *   band_name?: ?string,
+     *   topic?: ?string,
      *   source?: ?EmailSenderSource,
      *   reply_to_email?: ?string,
      *   is_authenticated?: bool,
+     *   is_spoofing?: bool,
      * } $context
      * @return array{sent: bool, status: string, reason: ?string, notification_id: ?int}
      */
@@ -71,18 +76,30 @@ class ExternalNewsPublicationNotifier
     {
         $settings = ThemeSetting::current();
 
-        // 1. Verificar existencia vigente en BD, publicación real y enrutamiento público
+        // 1. Verificar existencia vigente en BD, publicación pública real y ruta enrutable
         $freshPublishable = $publishable->fresh();
         if (! $freshPublishable) {
             return ['sent' => false, 'status' => 'not_published', 'reason' => 'La publicación ya no existe.', 'notification_id' => null];
         }
 
         $isBrief = $freshPublishable instanceof BandNewsBrief;
-        $isActuallyPublished = $isBrief
-            ? $freshPublishable->isPubliclyVisible()
-            : ($freshPublishable->status === 'published'
+        if ($isBrief) {
+            $isActuallyPublished = filled($freshPublishable->slug) && $freshPublishable->isPubliclyVisible();
+            $expectedRouteName = 'band-news-briefs.show';
+        } else {
+            $isActuallyPublished = $freshPublishable->status === 'published'
                 && (bool) $freshPublishable->is_published
-                && ($freshPublishable->published_at === null || $freshPublishable->published_at->lessThanOrEqualTo(now())));
+                && $freshPublishable->published_at !== null
+                && $freshPublishable->published_at->lessThanOrEqualTo(now())
+                && filled($freshPublishable->slug)
+                && Post::query()
+                    ->published()
+                    ->whereKey($freshPublishable->id)
+                    ->where('slug', $freshPublishable->slug)
+                    ->whereDate('published_at', $freshPublishable->published_at->toDateString())
+                    ->exists();
+            $expectedRouteName = 'posts.single';
+        }
 
         if (! $isActuallyPublished) {
             return ['sent' => false, 'status' => 'not_published', 'reason' => 'La pieza no está publicada o aún no es accesible.', 'notification_id' => null];
@@ -92,117 +109,227 @@ class ExternalNewsPublicationNotifier
             ? route('band-news-briefs.show', ['slug' => $freshPublishable->slug])
             : $freshPublishable->url;
 
-        if (! $this->isPublicUrlAccessible($publicUrl)) {
+        if (! $this->isPublicUrlAccessible($publicUrl, $expectedRouteName)) {
             return ['sent' => false, 'status' => 'invalid_url', 'reason' => 'La URL pública no es válida ni enrutable.', 'notification_id' => null];
         }
 
-        // 2. Validar destinatario editorial y relación legítima de Reply-To
+        // 2. Validar destinatario editorial y relación legítima de Reply-To (nunca direcciones no verificadas ni spoofing)
         $senderEmail = strtolower(trim((string) ($context['sender_email'] ?? ($isBrief ? $freshPublishable->sender_email : $freshPublishable->author_email))));
         $replyToEmail = strtolower(trim((string) ($context['reply_to_email'] ?? '')));
         $source = $context['source'] ?? null;
         $isAuthenticated = (bool) ($context['is_authenticated'] ?? false);
+        $isSpoofing = (bool) ($context['is_spoofing'] ?? false);
 
-        $resolvedTarget = $this->resolveVerifiedRecipient($replyToEmail, $senderEmail, $source, $isAuthenticated);
+        if ($isSpoofing) {
+            $resolvedTarget = [
+                'email'  => $replyToEmail !== '' ? $replyToEmail : $senderEmail,
+                'status' => ExternalNewsNotification::STATUS_SKIPPED_UNVERIFIED_REPLY_TO,
+                'reason' => 'Sospecha de suplantación (SPF/DKIM/DMARC); notificación externa omitida sin afectar la publicación.',
+            ];
+        } else {
+            $resolvedTarget = $this->resolveVerifiedRecipient($replyToEmail, $senderEmail, $source, $isAuthenticated);
+        }
+
         $candidateEmail = $resolvedTarget['email'] ?? '';
-        $recipientType = $source instanceof EmailSenderSource ? 'agency' : ($candidateEmail !== '' ? 'band' : 'neutral');
         $contactName = $this->resolveCleanContactName($context['contact_name'] ?? ($isBrief ? $freshPublishable->contact_name : null));
         $bandName = $this->resolveCleanBandName($context['band_name'] ?? ($isBrief ? $freshPublishable->artist_name : null));
+        $topic = $this->resolveCleanTopic($context['topic'] ?? null, $isBrief ? $freshPublishable->headline : $freshPublishable->title, $bandName);
+        $recipientType = $this->resolveRecipientType($source, $candidateEmail, $contactName, $bandName);
 
         $publishableType = $freshPublishable::class;
         $publishableId = (int) $freshPublishable->id;
 
-        if ($resolvedTarget['status'] !== 'valid') {
-            $storedKeyEmail = $candidateEmail !== ''
-                ? $candidateEmail
-                : ($replyToEmail !== '' ? $replyToEmail : ($senderEmail !== '' ? $senderEmail : 'invalid@local.invalid'));
-
-            $record = ExternalNewsNotification::updateOrCreate(
-                [
-                    'publishable_type' => $publishableType,
-                    'publishable_id'   => $publishableId,
-                    'recipient_email'  => mb_substr($storedKeyEmail, 0, 191),
-                ],
-                [
-                    'recipient_type' => $recipientType,
-                    'contact_name'   => $contactName,
-                    'band_name'      => $bandName,
-                    'public_url'     => $publicUrl,
-                    'status'         => $resolvedTarget['status'],
-                    'failure_reason' => $resolvedTarget['reason'],
-                ]
-            );
-
-            return [
-                'sent'            => false,
-                'status'          => $resolvedTarget['status'],
-                'reason'          => $resolvedTarget['reason'],
-                'notification_id' => $record->id,
-            ];
-        }
-
-        // 3. Interruptor de envíos reales
-        if (! (bool) ($settings->external_news_notifications_enabled ?? false)) {
-            $record = ExternalNewsNotification::firstOrCreate(
-                [
-                    'publishable_type' => $publishableType,
-                    'publishable_id'   => $publishableId,
-                    'recipient_email'  => $candidateEmail,
-                ],
-                [
-                    'recipient_type' => $recipientType,
-                    'contact_name'   => $contactName,
-                    'band_name'      => $bandName,
-                    'public_url'     => $publicUrl,
-                    'status'         => ExternalNewsNotification::STATUS_SKIPPED_DISABLED,
-                    'failure_reason' => 'Notificaciones automáticas desactivadas por configuración (external_news_notifications_enabled=false).',
-                ]
-            );
-
-            return [
-                'sent'            => false,
-                'status'          => ExternalNewsNotification::STATUS_SKIPPED_DISABLED,
-                'reason'          => 'Envíos automáticos desactivados por configuración.',
-                'notification_id' => $record->id,
-            ];
-        }
-
-        // 4. Protección atómica anti-duplicados por publicación y contacto
-        $lockKey = 'enn:' . hash('sha256', "{$publishableType}|{$publishableId}|{$candidateEmail}");
+        // 2b. Adquirir bloqueo por publicación ANTES de cualquier escritura y proteger estados terminales/en curso
+        $lockKey = 'enn:' . hash('sha256', "{$publishableType}|{$publishableId}");
 
         return Cache::lock($lockKey, 20)->block(5, function () use (
             $publishableType,
             $publishableId,
             $candidateEmail,
+            $replyToEmail,
+            $senderEmail,
+            $resolvedTarget,
             $recipientType,
             $contactName,
             $bandName,
+            $topic,
             $publicUrl,
             $isBrief,
             $freshPublishable,
             $source,
             $settings
         ): array {
+            $deliveryRecipient = trim((string) ($settings->external_news_notification_test_recipient ?? ''));
+            $testRecipientError = $deliveryRecipient !== '' ? $this->validateTestRecipientEmail($deliveryRecipient) : null;
+
+            $alreadyForPublishable = ExternalNewsNotification::query()
+                ->where('publishable_type', $publishableType)
+                ->where('publishable_id', $publishableId)
+                ->whereIn('status', [
+                    ExternalNewsNotification::STATUS_SENT,
+                    ExternalNewsNotification::STATUS_SENDING,
+                    ExternalNewsNotification::STATUS_REQUIRES_REVIEW,
+                    ExternalNewsNotification::STATUS_SENT_TEST,
+                ])
+                ->first();
+
+            if ($alreadyForPublishable) {
+                if ($testRecipientError !== null) {
+                    Log::warning('ExternalNewsPublicationNotifier: destinatario de prueba inválido bloqueado sin sobrescribir estado protegido.', [
+                        'notification_id' => $alreadyForPublishable->id,
+                        'existing_status' => $alreadyForPublishable->status,
+                        'block_reason'    => $testRecipientError,
+                    ]);
+                }
+
+                if ($alreadyForPublishable->status === ExternalNewsNotification::STATUS_SENT_TEST) {
+                    $reason = 'Confirmación ya enviada en modo prueba; no se duplica ni se convierte automáticamente en envío real a la agencia.';
+                    if ($testRecipientError !== null) {
+                        $reason .= ' ' . $testRecipientError;
+                    }
+
+                    return [
+                        'sent'            => false,
+                        'status'          => 'already_notified_test',
+                        'reason'          => $reason,
+                        'notification_id' => $alreadyForPublishable->id,
+                    ];
+                }
+
+                $reason = 'Notificación ya enviada, en curso o retenida para revisión editorial.';
+                if ($testRecipientError !== null) {
+                    $reason .= ' ' . $testRecipientError;
+                }
+
+                return [
+                    'sent'            => false,
+                    'status'          => 'already_notified',
+                    'reason'          => $reason,
+                    'notification_id' => $alreadyForPublishable->id,
+                ];
+            }
+
+            if ($resolvedTarget['status'] !== 'valid') {
+                $storedKeyEmail = $candidateEmail !== ''
+                    ? $candidateEmail
+                    : ($replyToEmail !== '' ? $replyToEmail : ($senderEmail !== '' ? $senderEmail : 'invalid@local.invalid'));
+
+                $record = ExternalNewsNotification::updateOrCreate(
+                    [
+                        'publishable_type' => $publishableType,
+                        'publishable_id'   => $publishableId,
+                        'recipient_email'  => mb_substr($storedKeyEmail, 0, 191),
+                    ],
+                    [
+                        'recipient_type' => $recipientType,
+                        'contact_name'   => $contactName,
+                        'band_name'      => $bandName,
+                        'public_url'     => $publicUrl,
+                        'status'         => $resolvedTarget['status'],
+                        'failure_reason' => $resolvedTarget['reason'],
+                    ]
+                );
+
+                return [
+                    'sent'            => false,
+                    'status'          => $resolvedTarget['status'],
+                    'reason'          => $resolvedTarget['reason'],
+                    'notification_id' => $record->id,
+                ];
+            }
+
+            // 3. Interruptor de envíos reales
+            if (! (bool) ($settings->external_news_notifications_enabled ?? false)) {
+                $record = ExternalNewsNotification::firstOrCreate(
+                    [
+                        'publishable_type' => $publishableType,
+                        'publishable_id'   => $publishableId,
+                        'recipient_email'  => $candidateEmail,
+                    ],
+                    [
+                        'recipient_type' => $recipientType,
+                        'contact_name'   => $contactName,
+                        'band_name'      => $bandName,
+                        'public_url'     => $publicUrl,
+                        'status'         => ExternalNewsNotification::STATUS_SKIPPED_DISABLED,
+                        'failure_reason' => 'Notificaciones automáticas desactivadas por configuración (external_news_notifications_enabled=false).',
+                    ]
+                );
+
+                return [
+                    'sent'            => false,
+                    'status'          => ExternalNewsNotification::STATUS_SKIPPED_DISABLED,
+                    'reason'          => 'Envíos automáticos desactivados por configuración.',
+                    'notification_id' => $record->id,
+                ];
+            }
+
+            // 3b. Validar destinatario de pruebas si está configurado (si es inválido, bloquear envío y NUNCA caer a la agencia)
+            $isTestOverride = false;
+            if ($deliveryRecipient !== '') {
+                if ($testRecipientError !== null) {
+                    $record = ExternalNewsNotification::updateOrCreate(
+                        [
+                            'publishable_type' => $publishableType,
+                            'publishable_id'   => $publishableId,
+                            'recipient_email'  => mb_substr($candidateEmail, 0, 191),
+                        ],
+                        [
+                            'recipient_type' => $recipientType,
+                            'contact_name'   => $contactName,
+                            'band_name'      => $bandName,
+                            'public_url'     => $publicUrl,
+                            'status'         => ExternalNewsNotification::STATUS_SKIPPED_INVALID_TEST_RECIPIENT,
+                            'failure_reason' => $testRecipientError,
+                        ]
+                    );
+
+                    return [
+                        'sent'            => false,
+                        'status'          => ExternalNewsNotification::STATUS_SKIPPED_INVALID_TEST_RECIPIENT,
+                        'reason'          => $testRecipientError,
+                        'notification_id' => $record->id,
+                    ];
+                }
+
+                $isTestOverride = true;
+            }
+
             $existing = ExternalNewsNotification::query()
                 ->where('publishable_type', $publishableType)
                 ->where('publishable_id', $publishableId)
                 ->where('recipient_email', $candidateEmail)
                 ->first();
 
-            if ($existing && in_array($existing->status, [
-                ExternalNewsNotification::STATUS_SENT,
-                ExternalNewsNotification::STATUS_SENDING,
-                ExternalNewsNotification::STATUS_REQUIRES_REVIEW,
-            ], true)) {
-                return [
-                    'sent'            => false,
-                    'status'          => 'already_notified',
-                    'reason'          => 'Notificación ya enviada, en curso o retenida para revisión editorial.',
-                    'notification_id' => $existing->id,
-                ];
-            }
+            // Comprobación real de accesibilidad HTTP de la URL pública antes de enviar
+            if ($this->shouldProbePublicUrlOverHttp()) {
+                $probe = $this->probePublicUrl($publicUrl);
+                if (! $probe['accessible']) {
+                    $pendingRecord = $existing ?: new ExternalNewsNotification([
+                        'publishable_type' => $publishableType,
+                        'publishable_id'   => $publishableId,
+                        'recipient_email'  => $candidateEmail,
+                    ]);
 
-            $deliveryRecipient = trim((string) ($settings->external_news_notification_test_recipient ?? ''));
-            $isTestOverride = $deliveryRecipient !== '' && filter_var($deliveryRecipient, FILTER_VALIDATE_EMAIL);
+                    $pendingRecord->fill([
+                        'recipient_type' => $recipientType,
+                        'contact_name'   => $contactName,
+                        'band_name'      => $bandName,
+                        'public_url'     => $publicUrl,
+                        'status'         => ExternalNewsNotification::STATUS_PENDING,
+                        'attempts'       => (int) ($pendingRecord->attempts ?? 0) + 1,
+                        'failure_reason' => $probe['reason'],
+                    ]);
+                    $pendingRecord->save();
+
+                    return [
+                        'sent'            => false,
+                        'status'          => ExternalNewsNotification::STATUS_PENDING,
+                        'reason'          => $probe['reason'],
+                        'notification_id' => $pendingRecord->id,
+                    ];
+                }
+            }
 
             $record = $existing ?: ExternalNewsNotification::create([
                 'publishable_type' => $publishableType,
@@ -224,15 +351,11 @@ class ExternalNewsPublicationNotifier
                 ]);
             }
 
-            $copy = $this->composeMessage($freshPublishable, $isBrief, $recipientType, $contactName, $bandName, $source, $publicUrl);
+            $copy = $this->composeMessage($freshPublishable, $isBrief, $recipientType, $contactName, $bandName, $source, $publicUrl, $topic);
 
-            // Gancho para invitación promocional a Talentos (App\Models\Talent), desactivado por defecto.
+            // Invitaciones promocionales y códigos desactivados por defecto (no activar en esta preparación)
             $promoInviteBlock = null;
             $promoIncluded = false;
-            if ((bool) ($settings->external_news_promo_invite_enabled ?? false)) {
-                $promoInviteBlock = $this->buildApprovedTalentInviteBlock();
-                $promoIncluded = $promoInviteBlock !== null;
-            }
 
             $actualTarget = $isTestOverride ? $deliveryRecipient : $candidateEmail;
 
@@ -245,6 +368,8 @@ class ExternalNewsPublicationNotifier
                     ctaLabel: $copy['cta_label'],
                     isBriefNotice: $isBrief,
                     promoInviteBlock: $promoInviteBlock,
+                    readShareLine: $copy['read_share_line'],
+                    closingLine: $copy['closing_line'],
                 ));
 
                 $finalStatus = $isTestOverride
@@ -318,7 +443,10 @@ class ExternalNewsPublicationNotifier
         $failed = 0;
 
         $pendingFailures = ExternalNewsNotification::query()
-            ->where('status', ExternalNewsNotification::STATUS_FAILED)
+            ->whereIn('status', [
+                ExternalNewsNotification::STATUS_FAILED,
+                ExternalNewsNotification::STATUS_PENDING,
+            ])
             ->where('attempts', '<', self::MAX_RETRY_ATTEMPTS)
             ->orderBy('id')
             ->limit($limit)
@@ -433,7 +561,7 @@ class ExternalNewsPublicationNotifier
         return false;
     }
 
-    public function isPublicUrlAccessible(string $url): bool
+    public function isPublicUrlAccessible(string $url, ?string $expectedRouteName = null): bool
     {
         $url = trim($url);
         if ($url === '' || ! filter_var($url, FILTER_VALIDATE_URL)) {
@@ -449,13 +577,92 @@ class ExternalNewsPublicationNotifier
             return false;
         }
 
+        $urlHost = strtolower((string) $parts['host']);
+        $appHost = strtolower((string) parse_url((string) config('app.url'), PHP_URL_HOST));
+        $allowedHosts = array_values(array_filter(array_unique([
+            $appHost,
+            'sevenrockradio.com',
+            'www.sevenrockradio.com',
+        ])));
+        if (! in_array($urlHost, $allowedHosts, true)) {
+            return false;
+        }
+
         try {
             $matched = Route::getRoutes()->match(HttpRequest::create($parts['path'], 'GET'));
+            if ($matched === null) {
+                return false;
+            }
 
-            return $matched !== null;
+            if ($expectedRouteName !== null && $matched->getName() !== $expectedRouteName) {
+                return false;
+            }
+
+            return true;
         } catch (\Throwable) {
             return false;
         }
+    }
+
+    /**
+     * Comprueba mediante petición HTTP GET acotada que la página pública responda 2xx.
+     *
+     * @return array{accessible: bool, status_code: ?int, reason: ?string}
+     */
+    public function probePublicUrl(string $url): array
+    {
+        try {
+            $response = Http::connectTimeout(self::PUBLIC_URL_CHECK_CONNECT_TIMEOUT_SECONDS)
+                ->timeout(self::PUBLIC_URL_CHECK_TIMEOUT_SECONDS)
+                ->withOptions(['allow_redirects' => ['max' => 3]])
+                ->get($url);
+
+            $code = $response->status();
+            if ($code >= 200 && $code < 300) {
+                return ['accessible' => true, 'status_code' => $code, 'reason' => null];
+            }
+
+            return [
+                'accessible'  => false,
+                'status_code' => $code,
+                'reason'      => "La página pública respondió HTTP {$code}; aviso registrado como pendiente sin afectar la publicación.",
+            ];
+        } catch (\Throwable $e) {
+            return [
+                'accessible'  => false,
+                'status_code' => null,
+                'reason'      => 'No se pudo confirmar acceso público (' . mb_substr($e->getMessage(), 0, 140) . '); aviso registrado como pendiente.',
+            ];
+        }
+    }
+
+    protected function shouldProbePublicUrlOverHttp(): bool
+    {
+        if (! app()->runningUnitTests()) {
+            return true;
+        }
+
+        return (bool) config('services.external_news.verify_public_url_http', false);
+    }
+
+    public function validateTestRecipientEmail(string $email): ?string
+    {
+        if ($email === '' || preg_match('/[\r\n]/', $email) || ! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            return "Destinatario de prueba inválido ({$email}); envío bloqueado sin recurrir al contacto de la agencia.";
+        }
+
+        $lower = strtolower($email);
+        foreach (self::BLOCKED_RECIPIENT_PATTERNS as $pattern) {
+            if (str_contains($lower, $pattern)) {
+                return "Destinatario de prueba bloqueado ({$email}); envío bloqueado sin recurrir al contacto de la agencia.";
+            }
+        }
+
+        if ($lower === Post::DARTH_VADER_EMAIL) {
+            return "Destinatario de prueba no permitido ({$email}); envío bloqueado sin recurrir al contacto de la agencia.";
+        }
+
+        return null;
     }
 
     public function validateRecipientEmail(string $email): ?string
@@ -479,7 +686,34 @@ class ExternalNewsPublicationNotifier
     }
 
     /**
-     * @return array{subject: string, greeting: string, body: string, cta_label: string}
+     * Genera una vista previa exacta (solo lectura, sin guardar ni enviar) del correo editorial.
+     *
+     * @return array{subject: string, greeting: string, body: string, read_share_line: string, public_url: string, cta_label: string, closing_line: string, recipient_type: string}
+     */
+    public function previewMessage(Post|BandNewsBrief $publishable, array $context = []): array
+    {
+        $isBrief = $publishable instanceof BandNewsBrief;
+        $publicUrl = $isBrief
+            ? route('band-news-briefs.show', ['slug' => $publishable->slug])
+            : $publishable->url;
+
+        $source = $context['source'] ?? null;
+        $candidateEmail = strtolower(trim((string) ($context['reply_to_email'] ?? $context['sender_email'] ?? '')));
+        $contactName = $this->resolveCleanContactName($context['contact_name'] ?? ($isBrief ? $publishable->contact_name : null));
+        $bandName = $this->resolveCleanBandName($context['band_name'] ?? ($isBrief ? $publishable->artist_name : null));
+        $topic = $this->resolveCleanTopic($context['topic'] ?? null, $isBrief ? $publishable->headline : $publishable->title, $bandName);
+        $recipientType = $this->resolveRecipientType($source, $candidateEmail, $contactName, $bandName);
+
+        $copy = $this->composeMessage($publishable, $isBrief, $recipientType, $contactName, $bandName, $source, $publicUrl, $topic);
+
+        return array_merge($copy, [
+            'public_url'     => $publicUrl,
+            'recipient_type' => $recipientType,
+        ]);
+    }
+
+    /**
+     * @return array{subject: string, greeting: string, body: string, read_share_line: string, closing_line: string, cta_label: string}
      */
     protected function composeMessage(
         Post|BandNewsBrief $publishable,
@@ -488,41 +722,97 @@ class ExternalNewsPublicationNotifier
         ?string $contactName,
         ?string $bandName,
         ?EmailSenderSource $source,
-        string $publicUrl
+        string $publicUrl,
+        ?string $topic = null
     ): array {
-        $title = $isBrief ? $publishable->headline : $publishable->title;
-        $bandRef = $bandName ? " sobre {$bandName}" : '';
+        $title = trim((string) ($isBrief ? $publishable->headline : $publishable->title));
+        $resolvedTopic = $this->resolveCleanTopic($topic, $title, $bandName);
 
-        if ($recipientType === 'agency') {
-            $greeting = $contactName
-                ? "Hola {$contactName},"
-                : ($source ? "Hola equipo de {$source->name}," : 'Hola,');
-
-            $body = $isBrief
-                ? "Hemos publicado el aviso breve{$bandRef} en la franja «Novedades de bandas» de Seven Rock Radio."
-                : "Hemos publicado la noticia{$bandRef} («{$title}») en Seven Rock Radio.";
-        } elseif ($recipientType === 'band') {
-            $targetGreeting = $contactName ?: $bandName;
-            $greeting = $targetGreeting ? "Hola {$targetGreeting}," : 'Hola,';
-
-            $body = $isBrief
-                ? 'Hemos compartido tu novedad en la franja «Novedades de bandas» de Seven Rock Radio.'
-                : "Hemos publicado vuestra noticia («{$title}») en Seven Rock Radio.";
+        if ($contactName !== null) {
+            $greeting = "Hola, {$contactName}:";
+        } elseif ($source instanceof EmailSenderSource) {
+            $greeting = "Hola, equipo de {$source->name}:";
+        } elseif ($bandName !== null) {
+            $greeting = "Hola, {$bandName}:";
         } else {
-            $greeting = 'Hola,';
-            $body = $isBrief
-                ? 'Hemos publicado vuestra novedad en la franja «Novedades de bandas» de Seven Rock Radio.'
-                : "Hemos publicado la noticia («{$title}») en Seven Rock Radio.";
+            $greeting = 'Hola:';
+        }
+
+        if ($isBrief) {
+            if ($bandName !== null && $resolvedTopic !== null) {
+                $body = "La novedad de {$bandName} sobre {$resolvedTopic} ya está publicada en Seven Rock Radio.";
+            } elseif ($bandName !== null) {
+                $body = "La novedad de {$bandName} («{$title}») ya está publicada en Seven Rock Radio.";
+            } else {
+                $body = "La novedad sobre «{$title}» ya está publicada en Seven Rock Radio.";
+            }
+        } else {
+            if ($bandName !== null && $resolvedTopic !== null) {
+                $body = "La noticia de {$bandName} sobre {$resolvedTopic} ya está publicada en Seven Rock Radio.";
+            } elseif ($bandName !== null) {
+                $body = "La noticia de {$bandName} («{$title}») ya está publicada en Seven Rock Radio.";
+            } else {
+                $body = "La noticia sobre «{$title}» ya está publicada en Seven Rock Radio.";
+            }
+        }
+
+        if ($recipientType === 'person') {
+            $closingLine = 'Gracias por compartir este material con nuestra radio. Seguimos atentos a tus novedades.';
+        } elseif ($recipientType === 'agency' && $contactName !== null) {
+            $closingLine = 'Gracias por compartir este material con nuestra radio. Seguimos atentos a vuestras novedades.';
+        } else {
+            $closingLine = 'Gracias por compartir vuestro trabajo con nuestra radio. Seguimos atentos a vuestras novedades.';
         }
 
         return [
-            'subject'   => $isBrief
+            'subject'         => $isBrief
                 ? "Novedad publicada en Seven Rock Radio: {$title}"
                 : "Noticia publicada en Seven Rock Radio: {$title}",
-            'greeting'  => $greeting,
-            'body'      => $body,
-            'cta_label' => $isBrief ? 'Consultar aviso' : 'Leer noticia',
+            'greeting'        => $greeting,
+            'body'            => $body,
+            'read_share_line' => 'Puedes leerla y compartirla aquí:',
+            'closing_line'    => $closingLine,
+            'cta_label'       => $isBrief ? 'Leer novedad' : 'Leer noticia',
         ];
+    }
+
+    protected function resolveRecipientType(
+        mixed $source,
+        string $candidateEmail,
+        ?string $contactName,
+        ?string $bandName
+    ): string {
+        if ($source instanceof EmailSenderSource) {
+            return 'agency';
+        }
+
+        if ($contactName !== null && ($bandName === null || mb_strtolower($contactName) !== mb_strtolower($bandName))) {
+            return 'person';
+        }
+
+        return $candidateEmail !== '' ? 'band' : 'neutral';
+    }
+
+    protected function resolveCleanTopic(?string $rawTopic, string $title, ?string $bandName): ?string
+    {
+        $candidate = trim((string) $rawTopic);
+        if ($candidate !== '' && ! str_contains($candidate, '@')) {
+            return '«' . trim($candidate, " \t\n\r\0\x0B«»\"'") . '»';
+        }
+
+        $cleanTitle = trim($title);
+        if ($cleanTitle === '') {
+            return null;
+        }
+
+        if ($bandName !== null && preg_match('/^' . preg_quote($bandName, '/') . '\s*(?::|-|–|—|\|)?\s+(.+)$/iu', $cleanTitle, $m)) {
+            $rest = trim((string) ($m[1] ?? ''));
+            if ($rest !== '' && mb_strlen($rest) >= 4) {
+                return $rest;
+            }
+        }
+
+        return null;
     }
 
     protected function resolveCleanContactName(?string $raw): ?string

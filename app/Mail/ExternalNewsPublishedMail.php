@@ -21,7 +21,9 @@ class ExternalNewsPublishedMail extends Mailable
         public string $publicUrl,
         public string $ctaLabel,
         public bool $isBriefNotice = false,
-        public ?string $promoInviteBlock = null
+        public ?string $promoInviteBlock = null,
+        public string $readShareLine = 'Puedes leerla y compartirla aquí:',
+        public string $closingLine = 'Gracias por compartir vuestro trabajo con nuestra radio. Seguimos atentos a vuestras novedades.'
     ) {}
 
     public function envelope(): Envelope
@@ -35,6 +37,7 @@ class ExternalNewsPublishedMail extends Mailable
     {
         return new Content(
             view: 'emails.external_news_published',
+            text: 'emails.external_news_published_text',
         );
     }
 }

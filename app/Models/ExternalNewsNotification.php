@@ -13,6 +13,7 @@ class ExternalNewsNotification extends Model
     public const STATUS_SENT = 'sent';
     public const STATUS_SENT_TEST = 'sent_test';
     public const STATUS_SKIPPED_INVALID_RECIPIENT = 'skipped_invalid_recipient';
+    public const STATUS_SKIPPED_INVALID_TEST_RECIPIENT = 'skipped_invalid_test_recipient';
     public const STATUS_SKIPPED_UNVERIFIED_REPLY_TO = 'skipped_unverified_reply_to';
     public const STATUS_SKIPPED_DISABLED = 'skipped_disabled';
     public const STATUS_REQUIRES_REVIEW = 'requires_review';

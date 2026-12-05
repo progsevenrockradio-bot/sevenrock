@@ -14,28 +14,31 @@
             {{ $greeting }}
         </p>
 
-        <p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6;">
+        <p style="margin: 0 0 16px; font-size: 15px; line-height: 1.6;">
             {{ $bodyLine }}
         </p>
 
-        <p style="margin: 0 0 24px;">
+        <p style="margin: 0 0 8px; font-size: 14px; color: #374151;">
+            {{ $readShareLine }}
+        </p>
+
+        <p style="margin: 0 0 18px; font-size: 14px; word-break: break-all;">
+            <a href="{{ $publicUrl }}" style="color: #c32720; text-decoration: underline;">{{ $publicUrl }}</a>
+        </p>
+
+        <p style="margin: 0 0 22px;">
             <a href="{{ $publicUrl }}" style="display: inline-block; background-color: #c32720; color: #ffffff; text-decoration: none; font-weight: bold; font-size: 14px; padding: 10px 18px;">
                 {{ $ctaLabel }}
             </a>
         </p>
 
-        <p style="margin: 0 0 12px; font-size: 13px; color: #4b5563;">
-            Enlace directo: <a href="{{ $publicUrl }}" style="color: #c32720;">{{ $publicUrl }}</a>
+        <p style="margin: 0 0 18px; font-size: 14px; line-height: 1.55; color: #374151;">
+            {{ $closingLine }}
         </p>
 
-        @if (! empty($promoInviteBlock))
-            <div style="margin-top: 20px; padding-top: 16px; border-top: 1px solid #e5e7eb; font-size: 14px; line-height: 1.55;">
-                {{ $promoInviteBlock }}
-            </div>
-        @endif
-
-        <p style="margin: 20px 0 0; font-size: 13px; color: #6b7280;">
-            Un saludo del equipo editorial de Seven Rock Radio.
+        <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #4b5563;">
+            Un saludo,<br>
+            Equipo editorial de Seven Rock Radio
         </p>
     </div>
 </body>

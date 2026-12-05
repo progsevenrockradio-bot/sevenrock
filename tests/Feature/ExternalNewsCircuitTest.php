@@ -1075,5 +1075,487 @@ PHP;
         $this->assertSame(1, $retrySummary['stale_marked_review']);
         $this->assertSame(ExternalNewsNotification::STATUS_REQUIRES_REVIEW, $stale->fresh()->status);
     }
+
+    public function test_publication_confirmation_email_copy_deduplication_held_and_failure_handling(): void
+    {
+        Mail::fake();
+        $settings = $this->prepareBaseSettings(true);
+
+        $agency = EmailSenderSource::create([
+            'name'                 => 'Blood Blast PR',
+            'slug'                 => 'blood-blast-pr',
+            'organization_type'    => 'agency',
+            'authorized_emails'    => ['laura@bloodblast.example'],
+            'status'               => 'authorized',
+            'auto_publish_allowed' => true,
+        ]);
+
+        $body = str_repeat(
+            'La banda Black Thunder anuncia oficialmente el lanzamiento de su nuevo sencillo Stormbreaker con detalles de producción y enlace oficial en plataformas digitales. Para prensa escribir a fake-in-body@unverified-body.example. ',
+            3
+        ) . 'https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT';
+
+        $this->mockSafeArticlePipeline('Black Thunder', 'Stormbreaker');
+        $imageMock = Mockery::mock(PostImageResolver::class);
+        $imageMock->shouldReceive('resolveForPost')->andReturn(['url' => '/storage/posts/black-thunder.jpg', 'source' => 'attachment']);
+        $this->app->instance(PostImageResolver::class, $imageMock);
+
+        $service = app(ExternalNewsIntakeService::class);
+
+        // 1. Misma noticia llega a los DOS buzones -> 1 Post publicado + 1 único correo al remitente verificado
+        $first = $service->processIncomingMessage([
+            'mailbox'      => 'press.sevenrockradio@gmail.com',
+            'message_id'   => '<bt-1@bloodblast.example>',
+            'sender_email' => 'laura@bloodblast.example',
+            'sender_name'  => 'Laura Gómez',
+            'subject'      => 'Black Thunder anuncia Stormbreaker',
+            'body'         => $body,
+            'received_at'  => now(),
+        ], $settings);
+
+        $second = $service->processIncomingMessage([
+            'mailbox'      => 'sevenrockradio@gmail.com',
+            'message_id'   => '<bt-2@bloodblast.example>',
+            'sender_email' => 'laura@bloodblast.example',
+            'sender_name'  => 'Laura Gómez',
+            'subject'      => 'FWD: Black Thunder lanza Stormbreaker',
+            'body'         => $body,
+            'received_at'  => now()->addMinutes(2),
+        ], $settings);
+
+        $this->assertSame('published_post', $first['status']);
+        $this->assertSame('duplicate', $second['status']);
+        $this->assertSame(1, Post::count());
+        $this->assertSame(1, ExternalNewsNotification::count());
+
+        $publishedPost = Post::findOrFail($first['post_id']);
+
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+        Mail::assertSent(ExternalNewsPublishedMail::class, function (ExternalNewsPublishedMail $mail) use ($publishedPost): bool {
+            $rendered = $mail->render();
+
+            return $mail->hasTo('laura@bloodblast.example')
+                && ! $mail->hasTo('fake-in-body@unverified-body.example')
+                && $mail->greeting === 'Hola, Laura Gómez:'
+                && $mail->bodyLine === 'La noticia de Black Thunder sobre «Stormbreaker» ya está publicada en Seven Rock Radio.'
+                && $mail->readShareLine === 'Puedes leerla y compartirla aquí:'
+                && $mail->publicUrl === $publishedPost->url
+                && str_contains($rendered, $publishedPost->url)
+                && str_contains($rendered, 'Equipo editorial de Seven Rock Radio')
+                && ! str_contains(mb_strtolower($rendered), 'en antena')
+                && ! str_contains(mb_strtolower($rendered), 'código')
+                && $mail->promoInviteBlock === null;
+        });
+
+        // Repetición sobre el mismo Post no reenvía ni crea duplicados
+        $notifier = app(ExternalNewsPublicationNotifier::class);
+        $repeat = $notifier->notifyIfPublished($publishedPost, [
+            'sender_email' => 'otra-persona@bloodblast.example',
+            'source'       => $agency,
+        ]);
+        $this->assertFalse($repeat['sent']);
+        $this->assertSame('already_notified', $repeat['status']);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // 2. Comprobar adaptación natural de vista previa (agencia sin contacto, banda, persona y fallback)
+        $agencyTeamPreview = $notifier->previewMessage($publishedPost, [
+            'sender_email' => 'press@bloodblast.example',
+            'band_name'    => 'Black Thunder',
+            'topic'        => 'Stormbreaker',
+            'source'       => $agency,
+        ]);
+        $this->assertSame('Hola, equipo de Blood Blast PR:', $agencyTeamPreview['greeting']);
+        $this->assertStringContainsString('vuestro trabajo', $agencyTeamPreview['closing_line']);
+
+        $personPreview = $notifier->previewMessage($publishedPost, [
+            'sender_email' => 'carlos@rocker.example',
+            'contact_name' => 'Carlos Ruiz',
+            'band_name'    => 'Black Thunder',
+            'topic'        => 'Stormbreaker',
+        ]);
+        $this->assertSame('Hola, Carlos Ruiz:', $personPreview['greeting']);
+        $this->assertStringContainsString('tus novedades', $personPreview['closing_line']);
+
+        $fallbackPreview = $notifier->previewMessage($publishedPost, []);
+        $this->assertSame('Hola:', $fallbackPreview['greeting']);
+
+        // 3. No envía avisos por borradores, noticias retenidas, programadas a futuro ni descartadas
+        $draftPost = Post::create([
+            'title'        => 'Borrador Externo',
+            'slug'         => 'borrador-externo',
+            'content'      => '<p>Contenido de borrador.</p>',
+            'status'       => 'draft',
+            'is_published' => false,
+            'author_email' => 'agencia@draft.example',
+        ]);
+        $heldPost = Post::create([
+            'title'         => 'Retenido Externo',
+            'slug'          => 'retenido-externo',
+            'content'       => '<p>Contenido retenido.</p>',
+            'status'        => 'draft',
+            'is_published'  => false,
+            'author_email'  => 'agencia@held.example',
+        ]);
+        $scheduledPost = Post::create([
+            'title'        => 'Programado Futuro',
+            'slug'         => 'programado-futuro',
+            'content'      => '<p>Contenido futuro.</p>',
+            'status'       => 'published',
+            'is_published' => true,
+            'published_at' => now()->addDay(),
+            'author_email' => 'agencia@future.example',
+        ]);
+        $heldBrief = BandNewsBrief::create([
+            'artist_name'  => 'Held Band',
+            'headline'     => 'Held Band retenido',
+            'link_url'     => 'https://open.spotify.com/track/5555555555555555555555',
+            'link_label'   => BandNewsBrief::LABEL_LISTEN,
+            'status'       => BandNewsBrief::STATUS_HELD,
+            'sender_email' => 'band@heldbrief.example',
+        ]);
+
+        foreach ([$draftPost, $heldPost, $scheduledPost, $heldBrief] as $nonPublic) {
+            $res = $notifier->notifyIfPublished($nonPublic, ['sender_email' => 'agencia@ejemplo.example']);
+            $this->assertFalse($res['sent']);
+            $this->assertSame('not_published', $res['status']);
+        }
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // 4. Fallo de envío SMTP registra 'failed' y deja intacta la publicación real
+        $publishedPostForFail = Post::create([
+            'title'        => 'Black Thunder estrena Thunderstruck II',
+            'slug'         => 'black-thunder-estrena-thunderstruck-ii',
+            'content'      => '<p>Contenido publicado correctamente.</p>',
+            'status'       => 'published',
+            'is_published' => true,
+            'published_at' => now()->subMinute(),
+            'author_email' => 'band@thunder.example',
+        ]);
+
+        $pendingMailMock = Mockery::mock(\Illuminate\Mail\PendingMail::class);
+        $pendingMailMock->shouldReceive('send')
+            ->once()
+            ->andThrow(new \RuntimeException('SMTP 550 Mailbox unavailable'));
+        Mail::shouldReceive('to')
+            ->once()
+            ->with('band@thunder.example')
+            ->andReturn($pendingMailMock);
+
+        $failRes = $notifier->notifyIfPublished($publishedPostForFail, [
+            'sender_email' => 'band@thunder.example',
+            'band_name'    => 'Thunder',
+            'topic'        => 'Thunderstruck II',
+        ]);
+
+        $this->assertFalse($failRes['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_FAILED, $failRes['status']);
+        $failedRow = ExternalNewsNotification::findOrFail($failRes['notification_id']);
+        $this->assertSame(ExternalNewsNotification::STATUS_FAILED, $failedRow->status);
+        $this->assertStringContainsString('SMTP 550 Mailbox unavailable', (string) $failedRow->failure_reason);
+        $this->assertTrue($publishedPostForFail->fresh()->is_published);
+    }
+
+    public function test_invalid_test_recipient_blocks_fallback_sent_test_never_duplicates_or_leaks_and_unreachable_url_stays_pending(): void
+    {
+        Mail::fake();
+        $settings = $this->prepareBaseSettings(true);
+
+        $notifier = app(ExternalNewsPublicationNotifier::class);
+
+        $post1 = Post::create([
+            'title'          => 'Iron Wolf presenta Steel Dawn',
+            'slug'           => 'iron-wolf-steel-dawn',
+            'content'        => '<p>Noticia publicada de Iron Wolf.</p>',
+            'status'         => 'published',
+            'is_published'   => true,
+            'published_at'   => now()->subMinutes(5),
+            'author_email'   => 'laura@ironagency.example',
+            'source_subject' => 'Iron Wolf presenta Steel Dawn',
+        ]);
+
+        // 1a. Destinatario de prueba con formato inválido -> bloqueado sin caer al contacto real de la agencia
+        $settings->external_news_notification_test_recipient = 'destinatario-invalido';
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        $invalid1 = $notifier->notifyIfPublished($post1, [
+            'sender_email' => 'laura@ironagency.example',
+            'band_name'    => 'Iron Wolf',
+            'topic'        => 'Steel Dawn',
+        ]);
+        $this->assertFalse($invalid1['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SKIPPED_INVALID_TEST_RECIPIENT, $invalid1['status']);
+        $this->assertStringContainsString('Destinatario de prueba inválido', (string) $invalid1['reason']);
+        Mail::assertNothingSent();
+
+        // 1b. Destinatario de prueba noreply bloqueado -> también bloquea sin caer a la agencia
+        $settings->external_news_notification_test_recipient = 'noreply@prueba.example';
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        $invalid2 = $notifier->notifyIfPublished($post1, [
+            'sender_email' => 'laura@ironagency.example',
+            'band_name'    => 'Iron Wolf',
+            'topic'        => 'Steel Dawn',
+        ]);
+        $this->assertFalse($invalid2['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SKIPPED_INVALID_TEST_RECIPIENT, $invalid2['status']);
+        Mail::assertNothingSent();
+
+        // 2. Envío controlado a prog.sevenrockradio@gmail.com -> marca sent_test, no duplica al repetir y no se convierte en envío a agencia al limpiar el test recipient
+        $settings->external_news_notification_test_recipient = 'prog.sevenrockradio@gmail.com';
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        $firstTest = $notifier->notifyIfPublished($post1, [
+            'sender_email' => 'laura@ironagency.example',
+            'contact_name' => 'Laura Gómez',
+            'band_name'    => 'Iron Wolf',
+            'topic'        => 'Steel Dawn',
+        ]);
+        $this->assertTrue($firstTest['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT_TEST, $firstTest['status']);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+        Mail::assertSent(ExternalNewsPublishedMail::class, fn (ExternalNewsPublishedMail $m) => $m->hasTo('prog.sevenrockradio@gmail.com'));
+
+        $testRow = ExternalNewsNotification::findOrFail($firstTest['notification_id']);
+        $this->assertNull($testRow->sent_at);
+
+        // Repetir el proceso en modo prueba -> NO reenvía duplicado a prog.sevenrockradio@gmail.com
+        $repeatTest = $notifier->notifyIfPublished($post1, [
+            'sender_email' => 'laura@ironagency.example',
+            'contact_name' => 'Laura Gómez',
+            'band_name'    => 'Iron Wolf',
+            'topic'        => 'Steel Dawn',
+        ]);
+        $this->assertFalse($repeatTest['sent']);
+        $this->assertSame('already_notified_test', $repeatTest['status']);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // Activar envíos reales (quitando test_recipient) y repetir -> NO convierte el sent_test previo en envío real a la agencia
+        $settings->external_news_notification_test_recipient = null;
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        $afterActivation = $notifier->notifyIfPublished($post1, [
+            'sender_email' => 'laura@ironagency.example',
+            'contact_name' => 'Laura Gómez',
+            'band_name'    => 'Iron Wolf',
+            'topic'        => 'Steel Dawn',
+        ]);
+        $this->assertFalse($afterActivation['sent']);
+        $this->assertSame('already_notified_test', $afterActivation['status']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT_TEST, $testRow->fresh()->status);
+        $this->assertNull($testRow->fresh()->sent_at);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+        Mail::assertNotSent(ExternalNewsPublishedMail::class, fn (ExternalNewsPublishedMail $m) => $m->hasTo('laura@ironagency.example'));
+
+        // 3. Comprobación HTTP real del enlace público (503 + timeout -> pending y conserva publicación; luego 200 -> reintento envía)
+        config(['services.external_news.verify_public_url_http' => true]);
+
+        $post2 = Post::create([
+            'title'          => 'Chrome Riders lanza Midnight Highway',
+            'slug'           => 'chrome-riders-midnight-highway',
+            'content'        => '<p>Noticia publicada de Chrome Riders.</p>',
+            'status'         => 'published',
+            'is_published'   => true,
+            'published_at'   => now()->subMinutes(3),
+            'author_email'   => 'press@chromeriders.example',
+            'source_subject' => 'Chrome Riders lanza Midnight Highway',
+        ]);
+
+        $probeAttempt = 0;
+        \Illuminate\Support\Facades\Http::fake(function () use (&$probeAttempt) {
+            $probeAttempt++;
+            if ($probeAttempt === 1) {
+                return \Illuminate\Support\Facades\Http::response('Service Unavailable', 503);
+            }
+            if ($probeAttempt === 2) {
+                throw new \Illuminate\Http\Client\ConnectionException('cURL error 28: Operation timed out after 4000 ms');
+            }
+
+            return \Illuminate\Support\Facades\Http::response('<html>OK</html>', 200);
+        });
+
+        $probe503 = $notifier->notifyIfPublished($post2, [
+            'sender_email' => 'press@chromeriders.example',
+            'band_name'    => 'Chrome Riders',
+            'topic'        => 'Midnight Highway',
+        ]);
+        $this->assertFalse($probe503['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_PENDING, $probe503['status']);
+        $this->assertStringContainsString('HTTP 503', (string) $probe503['reason']);
+        $this->assertTrue($post2->fresh()->is_published, 'La publicación se conserva aunque falle la verificación HTTP del enlace.');
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // Simular timeout de red en comprobación de URL -> sigue pending sin enviar correo (intento #2 del callback)
+
+        $probeTimeout = $notifier->notifyIfPublished($post2, [
+            'sender_email' => 'press@chromeriders.example',
+            'band_name'    => 'Chrome Riders',
+            'topic'        => 'Midnight Highway',
+        ]);
+        $this->assertFalse($probeTimeout['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_PENDING, $probeTimeout['status']);
+        $this->assertSame(2, ExternalNewsNotification::findOrFail($probe503['notification_id'])->attempts);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // Cuando la página pública vuelve a responder 200 (intento #3), retryPendingOrStaleNotifications() envía la confirmación pendiente
+        $retryPending = $notifier->retryPendingOrStaleNotifications();
+        $this->assertSame(3, $probeAttempt);
+        $this->assertSame(1, $retryPending['retried']);
+        $this->assertSame(1, $retryPending['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT, ExternalNewsNotification::findOrFail($probe503['notification_id'])->status);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 2);
+        Mail::assertSent(ExternalNewsPublishedMail::class, fn (ExternalNewsPublishedMail $m) => $m->hasTo('press@chromeriders.example'));
+    }
+
+    public function test_invalid_test_recipient_never_overwrites_protected_statuses_and_prevents_resend_after_fix(): void
+    {
+        Mail::fake();
+        config(['services.external_news.verify_public_url_http' => false]);
+        $settings = $this->prepareBaseSettings(true);
+        $notifier = app(ExternalNewsPublicationNotifier::class);
+
+        // Secuencia A: envío real confirmado (sent) -> test_recipient inválido -> configuración corregida -> CERO reenvíos
+        $sentPost = Post::create([
+            'title'          => 'Steel Falcon estrena Horizon',
+            'slug'           => 'steel-falcon-horizon',
+            'content'        => '<p>Noticia real publicada de Steel Falcon.</p>',
+            'status'         => 'published',
+            'is_published'   => true,
+            'published_at'   => now()->subMinutes(10),
+            'author_email'   => 'agency@steelfalcon.example',
+            'source_subject' => 'Steel Falcon estrena Horizon',
+        ]);
+
+        $sentRes = $notifier->notifyIfPublished($sentPost, [
+            'sender_email' => 'agency@steelfalcon.example',
+            'band_name'    => 'Steel Falcon',
+            'topic'        => 'Horizon',
+        ]);
+        $this->assertTrue($sentRes['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT, $sentRes['status']);
+        $sentNotif = ExternalNewsNotification::findOrFail($sentRes['notification_id']);
+        $originalSentAt = $sentNotif->sent_at;
+        $this->assertNotNull($originalSentAt);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // Configurar destinatario de prueba inválido después del envío real
+        $settings->external_news_notification_test_recipient = 'destinatario-invalido';
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        $duringInvalid = $notifier->notifyIfPublished($sentPost, [
+            'sender_email' => 'agency@steelfalcon.example',
+            'band_name'    => 'Steel Falcon',
+            'topic'        => 'Horizon',
+        ]);
+        $this->assertFalse($duringInvalid['sent']);
+        $this->assertSame('already_notified', $duringInvalid['status']);
+        $this->assertStringContainsString('Destinatario de prueba inválido', (string) $duringInvalid['reason']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT, $sentNotif->fresh()->status);
+        $this->assertSame($originalSentAt->getTimestamp(), $sentNotif->fresh()->sent_at?->getTimestamp());
+        $this->assertNull($sentNotif->fresh()->failure_reason);
+
+        // Corregir configuración (real = null y después prueba = prog.sevenrockradio@gmail.com) -> ningún reenvío
+        $settings->external_news_notification_test_recipient = null;
+        $settings->save();
+        ThemeSetting::clearCache();
+        $afterFixReal = $notifier->notifyIfPublished($sentPost, ['sender_email' => 'agency@steelfalcon.example']);
+        $this->assertFalse($afterFixReal['sent']);
+        $this->assertSame('already_notified', $afterFixReal['status']);
+
+        $settings->external_news_notification_test_recipient = 'prog.sevenrockradio@gmail.com';
+        $settings->save();
+        ThemeSetting::clearCache();
+        $afterFixTest = $notifier->notifyIfPublished($sentPost, ['sender_email' => 'agency@steelfalcon.example']);
+        $this->assertFalse($afterFixTest['sent']);
+        $this->assertSame('already_notified', $afterFixTest['status']);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 1);
+
+        // Secuencia B: envío de prueba (sent_test) -> test_recipient inválido -> configuración corregida -> CERO reenvíos
+        $testPost = Post::create([
+            'title'          => 'Neon Viper anuncia Night Drive',
+            'slug'           => 'neon-viper-night-drive',
+            'content'        => '<p>Noticia de prueba para Neon Viper.</p>',
+            'status'         => 'published',
+            'is_published'   => true,
+            'published_at'   => now()->subMinutes(8),
+            'author_email'   => 'agency@neonviper.example',
+            'source_subject' => 'Neon Viper anuncia Night Drive',
+        ]);
+
+        $sentTestRes = $notifier->notifyIfPublished($testPost, [
+            'sender_email' => 'agency@neonviper.example',
+            'band_name'    => 'Neon Viper',
+            'topic'        => 'Night Drive',
+        ]);
+        $this->assertTrue($sentTestRes['sent']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT_TEST, $sentTestRes['status']);
+        $testNotif = ExternalNewsNotification::findOrFail($sentTestRes['notification_id']);
+        $originalTestReason = $testNotif->failure_reason;
+        $this->assertNull($testNotif->sent_at);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 2);
+
+        $settings->external_news_notification_test_recipient = 'noreply@bad-test.example';
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        $testDuringInvalid = $notifier->notifyIfPublished($testPost, ['sender_email' => 'agency@neonviper.example']);
+        $this->assertFalse($testDuringInvalid['sent']);
+        $this->assertSame('already_notified_test', $testDuringInvalid['status']);
+        $this->assertStringContainsString('Destinatario de prueba bloqueado', (string) $testDuringInvalid['reason']);
+        $this->assertSame(ExternalNewsNotification::STATUS_SENT_TEST, $testNotif->fresh()->status);
+        $this->assertNull($testNotif->fresh()->sent_at);
+        $this->assertSame($originalTestReason, $testNotif->fresh()->failure_reason);
+
+        // Corregir a prog.sevenrockradio@gmail.com y luego a producción (null) -> nunca reenvía ni a pruebas ni a la agencia
+        $settings->external_news_notification_test_recipient = 'prog.sevenrockradio@gmail.com';
+        $settings->save();
+        ThemeSetting::clearCache();
+        $this->assertSame('already_notified_test', $notifier->notifyIfPublished($testPost, ['sender_email' => 'agency@neonviper.example'])['status']);
+
+        $settings->external_news_notification_test_recipient = null;
+        $settings->save();
+        ThemeSetting::clearCache();
+        $this->assertSame('already_notified_test', $notifier->notifyIfPublished($testPost, ['sender_email' => 'agency@neonviper.example'])['status']);
+        Mail::assertSent(ExternalNewsPublishedMail::class, 2);
+
+        // Secuencia C: sending y requires_review tampoco pueden ser sobrescritos por test_recipient inválido
+        $settings->external_news_notification_test_recipient = 'invalido@@test';
+        $settings->save();
+        ThemeSetting::clearCache();
+
+        foreach ([ExternalNewsNotification::STATUS_SENDING, ExternalNewsNotification::STATUS_REQUIRES_REVIEW] as $idx => $protectedStatus) {
+            $p = Post::create([
+                'title'          => "Protected Band {$idx}",
+                'slug'           => "protected-band-{$idx}",
+                'content'        => '<p>Contenido protegido.</p>',
+                'status'         => 'published',
+                'is_published'   => true,
+                'published_at'   => now()->subMinutes(5),
+                'author_email'   => "press{$idx}@protected.example",
+                'source_subject' => "Protected Band {$idx}",
+            ]);
+
+            $notif = ExternalNewsNotification::create([
+                'publishable_type' => Post::class,
+                'publishable_id'   => $p->id,
+                'recipient_email'  => "press{$idx}@protected.example",
+                'recipient_type'   => 'agency',
+                'public_url'       => $p->url,
+                'status'           => $protectedStatus,
+                'attempts'         => 1,
+            ]);
+
+            $res = $notifier->notifyIfPublished($p, ['sender_email' => "press{$idx}@protected.example"]);
+            $this->assertFalse($res['sent']);
+            $this->assertSame('already_notified', $res['status']);
+            $this->assertSame($protectedStatus, $notif->fresh()->status);
+        }
+
+        Mail::assertSent(ExternalNewsPublishedMail::class, 2);
+    }
 }
 
