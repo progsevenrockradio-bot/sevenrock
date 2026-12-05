@@ -51,13 +51,18 @@ class SiteController extends Controller
             $theme, $noticiasRock, $efemerides, $newReleases, $featuredVideos
         );
 
+        $lowerNewsPosts = $this->latestPosts($noticiasRock, 15);
+        $posts = array_slice($lowerNewsPosts, 0, 3);
+        $carouselPosts = array_slice($lowerNewsPosts, 3, 12);
+
         return view('pages.home', [
             'christmasGallery' => app(\App\Services\ChristmasGallery::class)->snapshot(),
             'events'         => $events,
             'album'          => $latestAlbum,
             'featuredVideos' => $featuredVideos,
             'galleryImages'   => $galleryImages,
-            'posts'           => $this->latestPosts($noticiasRock),
+            'posts'           => $posts,
+            'carouselPosts'   => $carouselPosts,
             'bandNewsBriefs'  => $this->homeBandNewsBriefs(),
             'noticiasRock'    => $noticiasRock,
             'efemerides'      => $efemerides,
@@ -1550,7 +1555,7 @@ class SiteController extends Controller
      * @param  array<int, int>  $excludeIds
      * @return array<int, array<string, mixed>>
      */
-    private function latestPosts(\Illuminate\Support\Collection|array $upperBlockPosts = []): array
+    private function latestPosts(\Illuminate\Support\Collection|array $upperBlockPosts = [], int $maxTotal = 15): array
     {
         $version = $this->cacheVersion('posts');
         $upperCollection = $upperBlockPosts instanceof \Illuminate\Support\Collection
@@ -1581,8 +1586,9 @@ class SiteController extends Controller
         sort($normalizedExclude);
         $excludeSignature = implode(',', $normalizedExclude) . '|' . implode('|', array_keys($excludedStoryKeys));
         $excludeKey = $excludeSignature !== '|' ? md5($excludeSignature) : 'none';
+        $maxTotal = max(1, $maxTotal);
 
-        return Cache::remember("site.home.latest_posts.v4.{$version}.{$excludeKey}", now()->addMinutes(10), function () use ($normalizedExclude, $excludedStoryKeys, $excludedSlugs): array {
+        return Cache::remember("site.home.latest_posts.v5.{$version}.{$maxTotal}.{$excludeKey}", now()->addMinutes(10), function () use ($normalizedExclude, $excludedStoryKeys, $excludedSlugs, $maxTotal): array {
             try {
                 if (! DB::connection()->getSchemaBuilder()->hasTable('posts')) {
                     return [];
@@ -1626,7 +1632,7 @@ class SiteController extends Controller
                 $candidates = $query
                     ->orderByDesc('published_at')
                     ->orderByDesc('id')
-                    ->limit(12)
+                    ->limit(max(24, $maxTotal * 3))
                     ->get();
 
                 $selected = collect();
@@ -1648,7 +1654,7 @@ class SiteController extends Controller
 
                     $selected->push($post);
 
-                    if ($selected->count() >= 3) {
+                    if ($selected->count() >= $maxTotal) {
                         break;
                     }
                 }
@@ -1665,6 +1671,7 @@ class SiteController extends Controller
                             'id' => (int) $post->id,
                             'title' => trim((string) $post->title),
                             'date' => $publishedAt?->locale('es')->translatedFormat('j \d\e F \d\e Y') ?? '',
+                            'date_compact' => $publishedAt?->locale('es')->translatedFormat('j M Y') ?? '',
                             'category' => $primaryCategory,
                             'categories' => $categories !== [] ? $categories : [$primaryCategory],
                             'excerpt' => $post->clean_excerpt,

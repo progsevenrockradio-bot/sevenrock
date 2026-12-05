@@ -2,6 +2,7 @@
 @import './components.css';
 @import './christmas-gallery.css';
 @import './band-news-briefs.css';
+@import './latest-news-carousel.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';

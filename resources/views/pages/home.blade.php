@@ -655,6 +655,7 @@
         <div class="py-12 md:py-16">
             <x-ui.section-heading :title="$homeHeadings['latest_news']['title']" :accent="$homeHeadings['latest_news']['accent']" :subtitle="$homeHeadings['latest_news']['subtitle']" />
             <x-ui.post-grid :posts="$posts" />
+            <x-home.latest-news-carousel :posts="$carouselPosts ?? []" />
         </div>
     </x-sections.background-band>
     @endif

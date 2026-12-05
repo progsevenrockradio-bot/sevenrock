@@ -325,6 +325,113 @@ class HomeNewsBlocksSeparationTest extends TestCase
         $response->assertOk();
         $this->assertSame(['Noticia Oficial Vader'], $response->viewData('noticiasRock')->pluck('title')->all());
         $this->assertSame(['Promocional Clasificada En Noticias Rock'], array_column($response->viewData('posts'), 'title'));
+        $this->assertSame([], $response->viewData('carouselPosts'));
+        $response->assertDontSee('id="latest-news-carousel"', false);
+    }
+
+    public function test_lower_blog_renders_three_main_plus_up_to_twelve_unique_carousel_posts_with_working_links(): void
+    {
+        Cache::flush();
+
+        // 5 noticias superiores de Darth Vader
+        for ($i = 1; $i <= 5; $i++) {
+            $this->createPostWithMeta([
+                'title'        => "Vader Titular #{$i}",
+                'slug'         => "vader-titular-{$i}",
+                'published_at' => now()->subMinutes(100 - $i),
+                'author_email' => Post::DARTH_VADER_EMAIL,
+                'categories'   => ['Noticias Rock'],
+            ], [
+                'sender_email'    => Post::DARTH_VADER_EMAIL,
+                'batch_id'        => 'DV-CAROUSEL-01',
+                'element_id'      => sprintf('DV-CAROUSEL-01-E%02d', $i),
+                'security_status' => 'passed',
+            ]);
+        }
+
+        // 18 noticias promocionales válidas (#18 más reciente .. #1 más antigua)
+        $promoPosts = [];
+        for ($i = 1; $i <= 18; $i++) {
+            $promoPosts[] = $this->createPostWithMeta([
+                'title'          => sprintf('Lanzamiento Rock Promo #%02d', $i),
+                'slug'           => sprintf('lanzamiento-rock-promo-%02d', $i),
+                'published_at'   => now()->subHours(20 - $i),
+                'author_email'   => 'press@agency-rock.example',
+                'source_subject' => sprintf('Release #%02d', $i),
+                'featured_image' => "https://cdn.example.test/promo-{$i}.jpg",
+                'categories'     => ['General'],
+            ], [
+                'sender_email'    => 'press@agency-rock.example',
+                'security_status' => 'passed',
+            ]);
+        }
+
+        // Noticia promocional duplicada equivalente a Vader Titular #5 -> debe excluirse de principal y carrusel
+        $this->createPostWithMeta([
+            'title'          => 'Vader Titular #5!',
+            'slug'           => 'vader-titular-5-dup-promo',
+            'published_at'   => now()->subMinutes(5),
+            'author_email'   => 'promo@dup.example',
+            'source_subject' => 'Dup Vader #5',
+            'categories'     => ['General'],
+        ], [
+            'sender_email'    => 'promo@dup.example',
+            'security_status' => 'passed',
+        ]);
+
+        $response = $this->get('/');
+        $response->assertOk();
+
+        $mainPosts = $response->viewData('posts');
+        $carouselPosts = $response->viewData('carouselPosts');
+        $vaderIds = $response->viewData('noticiasRock')->pluck('id')->all();
+
+        $this->assertCount(3, $mainPosts);
+        $this->assertCount(12, $carouselPosts);
+
+        // Las 3 principales son #18, #17, #16
+        $this->assertSame([
+            'Lanzamiento Rock Promo #18',
+            'Lanzamiento Rock Promo #17',
+            'Lanzamiento Rock Promo #16',
+        ], array_column($mainPosts, 'title'));
+
+        // Las 12 del carrusel son exactamente #15 .. #04 (de más reciente a más antigua)
+        $expectedCarousel = [];
+        for ($i = 15; $i >= 4; $i--) {
+            $expectedCarousel[] = sprintf('Lanzamiento Rock Promo #%02d', $i);
+        }
+        $this->assertSame($expectedCarousel, array_column($carouselPosts, 'title'));
+
+        // Cero solapamientos entre bloque Vader, 3 principales y 12 del carrusel
+        $allIds = array_merge($vaderIds, array_column($mainPosts, 'id'), array_column($carouselPosts, 'id'));
+        $this->assertCount(20, array_unique($allIds));
+
+        $html = $response->getContent();
+        $this->assertStringContainsString('id="latest-news-carousel"', $html);
+        $this->assertStringContainsString('id="latest-news-carousel-track"', $html);
+        $this->assertStringContainsString('aria-roledescription="carrusel"', $html);
+        $carouselChunk = \Illuminate\Support\Str::between($html, 'id="latest-news-carousel"', '</section>');
+        $this->assertNotSame('', $carouselChunk);
+        $this->assertStringNotContainsString('setInterval', $carouselChunk);
+        $this->assertStringNotContainsString('autoplay', $carouselChunk);
+
+        // Comprobar apertura real del primer y último enlace del carrusel
+        $this->get($carouselPosts[0]['url'])->assertOk();
+        $this->get($carouselPosts[11]['url'])->assertOk();
+
+        // Con pocas noticias (ej. 5 válidas -> 3 principales + 2 en carrusel) muestra únicamente las disponibles
+        Post::query()->whereIn('id', collect($promoPosts)->slice(0, 13)->pluck('id'))->delete();
+        Cache::flush();
+
+        $fewResponse = $this->get('/');
+        $fewResponse->assertOk();
+        $this->assertCount(3, $fewResponse->viewData('posts'));
+        $this->assertCount(2, $fewResponse->viewData('carouselPosts'));
+        $this->assertSame([
+            'Lanzamiento Rock Promo #15',
+            'Lanzamiento Rock Promo #14',
+        ], array_column($fewResponse->viewData('carouselPosts'), 'title'));
     }
 }
 
