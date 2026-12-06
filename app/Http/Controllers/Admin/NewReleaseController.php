@@ -13,6 +13,7 @@ use App\Models\ReleaseIntakeSetting;
 use App\Services\EmailSafetyValidator;
 use App\Services\FileUploadService;
 use App\Services\NewReleaseBroadcastApprover;
+use App\Services\ReleaseIntake\ReleaseBilingualReviewGenerator;
 use App\Services\ReleaseIntake\ReleasePromoterNotice;
 use App\Services\ReleaseIntake\ReleaseSocialLinks;
 use App\Services\ReleaseIntake\ReleaseTelegramDigest;
@@ -214,6 +215,11 @@ class NewReleaseController extends Controller
         $data['reviewed_by'] = Auth::id();
         $data['reviewed_at'] = now();
 
+        if ($data['is_active']) {
+            $previewRelease = new NewRelease($data);
+            $this->validateReleaseEditorialRestrictions($previewRelease, $data, requireBilingualReview: true);
+        }
+
         NewRelease::query()->create($data);
 
         return redirect()->route('admin.new-releases.index', ['tab' => $data['is_active'] ? 'published' : 'pending_review'])
@@ -275,9 +281,15 @@ class NewReleaseController extends Controller
                 'catalog/releases/audio'
             );
 
-            // Si el lanzamiento procede de correo y se intenta activar, exigir compuertas de seguridad y embargo
-            if ($lockedRelease->isFromEmailPipeline() && ($data['is_active'] ?? false)) {
-                $this->validateReleaseEditorialRestrictions($lockedRelease, $data);
+            // Si se intenta activar/publicar un lanzamiento desde estado pendiente o de origen correo,
+            // exigir compuertas de seguridad, embargo y reseña bilingüe completa cuando no era ya un publicado histórico.
+            $wasAlreadyPublished = $lockedRelease->effectiveReviewStatus() === NewRelease::REVIEW_PUBLISHED && (bool) $lockedRelease->is_active;
+            if ($data['is_active'] && ($lockedRelease->isFromEmailPipeline() || ! $wasAlreadyPublished)) {
+                $this->validateReleaseEditorialRestrictions(
+                    $lockedRelease,
+                    $data,
+                    requireBilingualReview: ! $wasAlreadyPublished
+                );
             }
 
             if ($data['is_active']) {
@@ -313,10 +325,11 @@ class NewReleaseController extends Controller
                 $this->validateReleaseEditorialRestrictions($locked, [
                     'title' => $locked->title,
                     'description' => $locked->description,
+                    'description_en' => $locked->description_en,
                     'released_at' => $locked->released_at,
                     'is_embargo_active' => $locked->is_embargo_active,
                     'embargo_until' => $locked->embargo_until,
-                ], allowClearingNeedsReview: true);
+                ], allowClearingNeedsReview: true, requireBilingualReview: true);
 
                 $locked->forceFill([
                     'is_active' => true,
@@ -499,9 +512,11 @@ class NewReleaseController extends Controller
     protected function validateReleaseEditorialRestrictions(
         NewRelease $release,
         array $proposedAttributes,
-        bool $allowClearingNeedsReview = false
+        bool $allowClearingNeedsReview = false,
+        bool $requireBilingualReview = false
     ): void {
         $description = (string) ($proposedAttributes['description'] ?? $release->description ?? '');
+        $descriptionEn = (string) ($proposedAttributes['description_en'] ?? $release->description_en ?? '');
         $title = (string) ($proposedAttributes['title'] ?? $release->title ?? '');
 
         $isEmbargoActive = array_key_exists('is_embargo_active', $proposedAttributes)
@@ -560,6 +575,22 @@ class NewReleaseController extends Controller
             throw ValidationException::withMessages([
                 'description' => "Activación rechazada por motivos de seguridad editorial: {$violations}",
             ]);
+        }
+
+        if ($requireBilingualReview) {
+            $bilingualReport = app(ReleaseBilingualReviewGenerator::class)->validateBilingualReviews(
+                $release,
+                $description,
+                $descriptionEn,
+                (string) ($release->proposal_summary ?? '')
+            );
+
+            if (! $bilingualReport['valid']) {
+                $reason = implode('; ', $bilingualReport['issues']);
+                throw ValidationException::withMessages([
+                    'description_en' => "Publicación bloqueada: se requieren reseñas válidas en español e inglés ({$reason}).",
+                ]);
+            }
         }
     }
 
@@ -642,6 +673,7 @@ class NewReleaseController extends Controller
             'official_url' => ['nullable', 'url', 'max:1000'],
             'download_url' => ['nullable', 'url', 'max:1000'],
             'description' => ['nullable', 'string'],
+            'description_en' => ['nullable', 'string'],
             'is_active' => ['nullable', 'boolean'],
             'is_embargo_active' => ['nullable', 'boolean'],
             'embargo_until' => ['nullable', 'date'],

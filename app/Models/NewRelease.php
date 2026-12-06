@@ -92,6 +92,9 @@ class NewRelease extends Model
         'official_url',
         'download_url',
         'description',
+        'description_en',
+        'review_content_hash',
+        'review_generated_at',
         'proposal_summary',
         'is_active',
         'review_status',
@@ -123,6 +126,7 @@ class NewRelease extends Model
             'announced_at'       => 'date',
             'published_at'       => 'datetime',
             'reviewed_at'        => 'datetime',
+            'review_generated_at'=> 'datetime',
             'received_at'        => 'datetime',
             'embargo_until'      => 'datetime',
             'is_active'          => 'boolean',
@@ -230,6 +234,42 @@ class NewRelease extends Model
         $date = $this->published_at ?? $this->created_at;
 
         return $date?->copy()->locale('es')->translatedFormat('j \d\e F \d\e Y');
+    }
+
+    public function cleanReviewEs(): string
+    {
+        return trim(str_replace(['\\r\\n', '\\r', '\\n', "\r\n", "\r"], "\n", (string) ($this->description ?? '')));
+    }
+
+    public function cleanReviewEn(): string
+    {
+        return trim(str_replace(['\\r\\n', '\\r', '\\n', "\r\n", "\r"], "\n", (string) ($this->description_en ?? '')));
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function availableReviewLanguages(): array
+    {
+        $languages = [];
+        if ($this->cleanReviewEs() !== '') {
+            $languages[] = 'es';
+        }
+        if ($this->cleanReviewEn() !== '') {
+            $languages[] = 'en';
+        }
+
+        return $languages;
+    }
+
+    public function hasCompleteBilingualReviews(): bool
+    {
+        return $this->cleanReviewEs() !== '' && $this->cleanReviewEn() !== '';
+    }
+
+    public function defaultReviewLanguage(): ?string
+    {
+        return $this->availableReviewLanguages()[0] ?? null;
     }
 
     public static function safeExternalUrl(?string $url): ?string
@@ -359,8 +399,12 @@ class NewRelease extends Model
         if (blank($this->release_type)) {
             $missing[] = 'Tipo (single/EP/álbum)';
         }
-        if (blank($this->description)) {
-            $missing[] = 'Reseña editorial verificada';
+        if ($this->cleanReviewEs() === '' && $this->cleanReviewEn() === '') {
+            $missing[] = 'Reseña editorial verificada (Español e Inglés)';
+        } elseif ($this->cleanReviewEs() === '') {
+            $missing[] = 'Reseña editorial en español';
+        } elseif ($this->cleanReviewEn() === '') {
+            $missing[] = 'Reseña editorial en inglés';
         }
         if (blank($this->official_url) && blank($this->spotify_url) && blank($this->youtube_url)) {
             $missing[] = 'Enlaces oficiales o de escucha';

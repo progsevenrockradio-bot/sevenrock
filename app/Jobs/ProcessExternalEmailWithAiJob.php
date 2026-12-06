@@ -170,6 +170,9 @@ class ProcessExternalEmailWithAiJob implements ShouldQueue
 
             $isEmbargoActive = $schedule['is_embargo_active'] || ($pipelineResult['is_under_embargo'] ?? false);
             $embargoUntil = $schedule['embargo_until'] ?? ($pipelineResult['embargo_until'] ?? null);
+            $musicalReleaseDate = $schedule['musical_release_date'] instanceof \Carbon\Carbon
+                ? $schedule['musical_release_date']->toDateString()
+                : null;
 
             $securityStatus = 'passed';
             $incidentReason = null;
@@ -181,28 +184,66 @@ class ProcessExternalEmailWithAiJob implements ShouldQueue
                 $incidentReason = 'Material bajo embargo editorial detectado en correo original';
             }
 
+            // Generar y validar reseñas bilingües (ES + EN) desde el correo saneado sin inventar hechos
+            $reviewGenerator = app(\App\Services\ReleaseIntake\ReleaseBilingualReviewGenerator::class);
+            $tempRelease = new NewRelease([
+                'title' => $title,
+                'artist_name' => $artistName,
+                'released_at' => $musicalReleaseDate,
+                'source_subject' => $subject,
+                'source_message_id' => $messageId,
+            ]);
+            $reviewResult = $reviewGenerator->generateForRelease($tempRelease, $body, [
+                'artist_name' => $artistName,
+                'title' => $title,
+                'released_at' => $musicalReleaseDate,
+                'spotify_url' => $parsed['spotify_url'] ?? null,
+                'youtube_url' => $parsed['youtube_url'] ?? null,
+            ]);
+
+            $reviewEs = in_array($reviewResult['status'], ['ok', 'reused'], true) ? $reviewResult['review_es'] : null;
+            $reviewEn = in_array($reviewResult['status'], ['ok', 'reused'], true) ? $reviewResult['review_en'] : null;
+            $reviewHash = $reviewResult['content_hash'] ?? null;
+            $reviewGeneratedAt = ($reviewEs !== null && $reviewEn !== null) ? now() : null;
+            $reviewFailureReason = ! in_array($reviewResult['status'], ['ok', 'reused'], true)
+                ? ($reviewResult['reason'] ?? 'Falta o falló la generación de reseña bilingüe.')
+                : null;
+
+            if ($reviewFailureReason !== null && $securityStatus === 'passed') {
+                $securityStatus = 'needs_review';
+                $incidentReason = $reviewFailureReason;
+            }
+
             DB::beginTransaction();
             try {
                 $release = NewRelease::create([
-                    'title'             => $title,
-                    'slug'              => Str::slug($title . '-' . $artistName),
-                    'artist_name'       => $artistName,
-                    'description'       => $content,
-                    'released_at'       => now(),
-                    'is_active'         => false, // En FASE 2: Todo NewRelease procesado por IA queda inactivo (borrador)
-                    'cover_image'       => $resolverInfo['url'] ?? null,
-                    'youtube_url'       => $parsed['youtube_url'] ?? null,
-                    'spotify_url'       => $parsed['spotify_url'] ?? null,
-                    'author_email'      => null,
-                    'origin'            => 'email',
-                    'is_embargo_active' => (bool) $isEmbargoActive,
-                    'embargo_until'     => $embargoUntil,
-                    'source_subject'    => $subject,
-                    'source_message_id' => $messageId,
-                    'security_status'   => $securityStatus,
-                    'incident_reason'   => $incidentReason,
+                    'title'               => $title,
+                    'slug'                => Str::slug($title . '-' . $artistName),
+                    'artist_name'         => $artistName,
+                    'description'         => $reviewEs,
+                    'description_en'      => $reviewEn,
+                    'review_content_hash' => $reviewHash,
+                    'review_generated_at' => $reviewGeneratedAt,
+                    'proposal_summary'    => Str::limit(trim((string) preg_replace('/\s+/u', ' ', strip_tags($body))), 1500, '...'),
+                    'released_at'         => $musicalReleaseDate,
+                    'is_active'           => false, // En FASE 2: Todo NewRelease procesado por IA queda inactivo (borrador)
+                    'review_status'       => NewRelease::REVIEW_PENDING,
+                    'cover_image'         => $resolverInfo['url'] ?? null,
+                    'youtube_url'         => $parsed['youtube_url'] ?? null,
+                    'spotify_url'         => $parsed['spotify_url'] ?? null,
+                    'author_email'        => null,
+                    'origin'              => 'email',
+                    'is_embargo_active'   => (bool) $isEmbargoActive,
+                    'embargo_until'       => $embargoUntil,
+                    'source_subject'      => $subject,
+                    'source_message_id'   => $messageId,
+                    'security_status'     => $securityStatus,
+                    'incident_reason'     => $incidentReason,
                 ]);
                 DB::commit();
+                if ($reviewFailureReason !== null) {
+                    app(\App\Services\ReleaseIntake\ReleaseTelegramDigest::class)->captureReviewIncident($release, $reviewFailureReason);
+                }
                 Log::info("ProcessExternalEmailWithAiJob: Lanzamiento creado vía IA con metadatos de seguridad persistidos (ID {$release->id}).");
             } catch (\Throwable $e) {
                 DB::rollBack();

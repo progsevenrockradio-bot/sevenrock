@@ -10,12 +10,17 @@
     $spotifyUrl = $newRelease->spotify_public_url;
     $youtubeUrl = $newRelease->youtube_public_url;
     $officialUrl = $newRelease->official_public_url;
+    $reviewEs = $newRelease->cleanReviewEs();
+    $reviewEn = $newRelease->cleanReviewEn();
+    $hasEs = $reviewEs !== '';
+    $hasEn = $reviewEn !== '';
+    $isBilingualReview = $hasEs && $hasEn;
 @endphp
 
 <x-layouts.site 
     title="Seven Rock Radio - {{ $newRelease->title }} de {{ $newRelease->artist_name }}"
     :og-image="$newRelease->cover_image_url"
-    :description="\Illuminate\Support\Str::limit(strip_tags($newRelease->description ?? 'Nuevo lanzamiento en Seven Rock Radio'), 150)"
+    :description="\Illuminate\Support\Str::limit(strip_tags(($reviewEs !== '' ? $reviewEs : ($reviewEn !== '' ? $reviewEn : 'Nuevo lanzamiento en Seven Rock Radio'))), 150)"
 >
     <section class="lucille-event-single-shell">
         <div class="mx-auto max-w-[1200px] px-6 pt-6">
@@ -102,15 +107,84 @@
                         @endif
 
                         <!-- Reseña / Contenido -->
-                        <div class="mt-6 border-t border-[#222] pt-6">
-                            <span class="text-xs uppercase tracking-wider text-[#7b7b7b] block mb-3">Reseña del Lanzamiento</span>
-                            <div class="space-y-4 text-[14px] leading-6 text-lucille-body whitespace-pre-line">
-                                @if($newRelease->description)
-                                    {{ str_replace(['\r\n', '\r', '\n'], "\n", $newRelease->description ?? '') }}
-                                @else
-                                    <p class="italic text-gray-600">No hay reseña escrita aún para este lanzamiento.</p>
+                        <div class="mt-6 border-t border-[#222] pt-6" @if($isBilingualReview) x-data="{ lang: 'es', select(next) { this.lang = next; this.$nextTick(() => this.$refs['tab_' + next]?.focus()); } }" @endif>
+                            <div class="mb-3 flex flex-wrap items-center justify-between gap-3">
+                                <span class="text-xs uppercase tracking-wider text-[#7b7b7b] block">Reseña del Lanzamiento</span>
+
+                                @if($isBilingualReview)
+                                    <div
+                                        role="tablist"
+                                        aria-label="Idioma de la reseña"
+                                        class="inline-flex items-center gap-1 rounded border border-white/15 bg-black/40 p-0.5"
+                                    >
+                                        <button
+                                            type="button"
+                                            id="release-review-tab-es"
+                                            x-ref="tab_es"
+                                            role="tab"
+                                            aria-controls="release-review-panel-es"
+                                            :aria-selected="lang === 'es' ? 'true' : 'false'"
+                                            :tabindex="lang === 'es' ? 0 : -1"
+                                            @click="lang = 'es'"
+                                            @keydown.arrow-right.prevent="select('en')"
+                                            @keydown.arrow-left.prevent="select('en')"
+                                            @keydown.home.prevent="select('es')"
+                                            @keydown.end.prevent="select('en')"
+                                            :class="lang === 'es' ? 'bg-lucille-accent text-primary-content border-lucille-accent' : 'bg-transparent text-lucille-heading/80 border-transparent hover:text-primary-content hover:bg-white/5'"
+                                            class="cursor-pointer rounded-sm border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[.12em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lucille-accent"
+                                        >
+                                            Español
+                                        </button>
+                                        <button
+                                            type="button"
+                                            id="release-review-tab-en"
+                                            x-ref="tab_en"
+                                            role="tab"
+                                            aria-controls="release-review-panel-en"
+                                            :aria-selected="lang === 'en' ? 'true' : 'false'"
+                                            :tabindex="lang === 'en' ? 0 : -1"
+                                            @click="lang = 'en'"
+                                            @keydown.arrow-left.prevent="select('es')"
+                                            @keydown.arrow-right.prevent="select('es')"
+                                            @keydown.home.prevent="select('es')"
+                                            @keydown.end.prevent="select('en')"
+                                            :class="lang === 'en' ? 'bg-lucille-accent text-primary-content border-lucille-accent' : 'bg-transparent text-lucille-heading/80 border-transparent hover:text-primary-content hover:bg-white/5'"
+                                            class="cursor-pointer rounded-sm border px-2.5 py-1 text-[11px] font-semibold uppercase tracking-[.12em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lucille-accent"
+                                        >
+                                            English
+                                        </button>
+                                    </div>
                                 @endif
                             </div>
+
+                            @if($isBilingualReview)
+                                <div
+                                    id="release-review-panel-es"
+                                    role="tabpanel"
+                                    aria-labelledby="release-review-tab-es"
+                                    lang="es"
+                                    x-show="lang === 'es'"
+                                    class="space-y-4 text-[14px] leading-6 text-lucille-body whitespace-pre-line"
+                                >{{ $reviewEs }}</div>
+                                <div
+                                    id="release-review-panel-en"
+                                    role="tabpanel"
+                                    aria-labelledby="release-review-tab-en"
+                                    lang="en"
+                                    x-show="lang === 'en'"
+                                    x-cloak
+                                    class="space-y-4 text-[14px] leading-6 text-lucille-body whitespace-pre-line"
+                                >{{ $reviewEn }}</div>
+                            @elseif($hasEs || $hasEn)
+                                <div
+                                    lang="{{ $hasEs ? 'es' : 'en' }}"
+                                    class="space-y-4 text-[14px] leading-6 text-lucille-body whitespace-pre-line"
+                                >{{ $hasEs ? $reviewEs : $reviewEn }}</div>
+                            @else
+                                <div class="space-y-4 text-[14px] leading-6 text-lucille-body">
+                                    <p class="italic text-gray-600">No hay reseña escrita aún para este lanzamiento.</p>
+                                </div>
+                            @endif
                         </div>
                     </div>
 

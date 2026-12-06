@@ -268,14 +268,31 @@ class ReleaseEmailIntakeService
         $musicalReleaseDate = $subjectReleaseDate
             ?? ($schedule['musical_release_date'] instanceof Carbon ? $schedule['musical_release_date']->toDateString() : null);
 
-        // 4. Extraer tipo y enlaces sin inventar datos ni usar IA de pago
+        // 3b. Deduplicación cruzada entre buzones (mismo artista + título + fecha musical o mismo contenido)
         $releaseType = $this->detectReleaseType($subject, $bodyText);
+        if ($this->hasExistingDuplicateProposal($artistName, $releaseTitle, $musicalReleaseDate, $bodyText, $releaseType)) {
+            return [
+                'outcome' => 'duplicate',
+                'release' => null,
+                'is_spoofing' => $isSpoofing,
+                'reason' => 'Lanzamiento ya recibido previamente por otro buzón o envío.',
+            ];
+        }
+
+        // 4. Extraer enlaces sin inventar datos ni usar IA de pago
         $links = $this->extractLinks($bodyText);
         $social = app(ReleaseSocialLinks::class)->extract($bodyText, (string) ($payload['body_html'] ?? ''), $artistName);
         $links['youtube'] = $social['selected']['youtube'];
         $links['spotify'] = $social['selected']['spotify'];
         $proposalSummary = $this->buildProposalSummary($bodyText);
         $usageConditions = $this->extractUsageConditions($bodyText, $schedule['notes'] ?? null);
+
+        $descriptionEs = null;
+        $descriptionEn = null;
+        $reviewContentHash = null;
+        $reviewGeneratedAt = null;
+        $usedExternalAi = false;
+        $reviewIncidentReason = null;
 
         if ($dryRun) {
             return [
@@ -286,12 +303,49 @@ class ReleaseEmailIntakeService
             ];
         }
 
+        if (! $isSpoofing && ReleaseIntakeSetting::useExternalAi()) {
+            $tempRelease = new NewRelease([
+                'title' => $releaseTitle,
+                'artist_name' => $artistName,
+                'release_type' => $releaseType,
+                'released_at' => $musicalReleaseDate,
+                'proposal_summary' => $proposalSummary,
+                'source_subject' => mb_substr($subject, 0, 255),
+                'source_message_id' => $messageId !== '' ? mb_substr($messageId, 0, 255) : null,
+            ]);
+
+            $reviewResult = app(ReleaseBilingualReviewGenerator::class)->generateForRelease(
+                $tempRelease,
+                $bodyText,
+                [
+                    'artist_name' => $artistName,
+                    'title' => $releaseTitle,
+                    'release_type' => $releaseType,
+                    'released_at' => $musicalReleaseDate,
+                    'spotify_url' => $links['spotify'],
+                    'youtube_url' => $links['youtube'],
+                    'official_url' => $links['official'],
+                ]
+            );
+
+            $reviewContentHash = $reviewResult['content_hash'] ?? null;
+            $usedExternalAi = (bool) ($reviewResult['used_ai'] ?? false);
+
+            if (in_array($reviewResult['status'], ['ok', 'reused'], true)) {
+                $descriptionEs = $reviewResult['review_es'];
+                $descriptionEn = $reviewResult['review_en'];
+                $reviewGeneratedAt = now();
+            } else {
+                $reviewIncidentReason = $reviewResult['reason'] ?? 'No se pudieron generar ambas reseñas (Español/English).';
+            }
+        }
+
         $slug = $this->generateUniqueSlug($releaseTitle.'-'.$artistName);
 
         $securityStatus = $isSpoofing ? 'held_security' : 'needs_review';
         $incidentReason = $isSpoofing
             ? 'Posible suplantación detectada en cabeceras de autenticación ('.($authResult['reason'] ?? 'spoofing').').'
-            : 'Propuesta recibida por correo pendiente de revisión editorial y verificación de derechos.';
+            : ($reviewIncidentReason ?? 'Propuesta recibida por correo pendiente de revisión editorial y verificación de derechos.');
 
         $release = NewRelease::withoutEvents(static function () use (
             $releaseTitle,
@@ -302,6 +356,12 @@ class ReleaseEmailIntakeService
             $receivedAt,
             $links,
             $social,
+            $descriptionEs,
+            $descriptionEn,
+            $reviewContentHash,
+            $reviewGeneratedAt,
+            $usedExternalAi,
+            $reviewIncidentReason,
             $proposalSummary,
             $schedule,
             $usageConditions,
@@ -332,7 +392,10 @@ class ReleaseEmailIntakeService
                 'instagram_url' => $social['selected']['instagram'],
                 'official_url' => $links['official'],
                 'download_url' => $links['download'],
-                'description' => null,
+                'description' => $descriptionEs,
+                'description_en' => $descriptionEn,
+                'review_content_hash' => $reviewContentHash,
+                'review_generated_at' => $reviewGeneratedAt,
                 'proposal_summary' => $proposalSummary,
                 'is_active' => false,
                 'show_in_feed' => true,
@@ -357,10 +420,15 @@ class ReleaseEmailIntakeService
                     'social_link_candidates' => $social['candidates'],
                     'attachments_detected' => array_values((array) ($payload['attachments'] ?? [])),
                     'attachments_downloaded' => false,
-                    'used_external_ai' => false,
+                    'used_external_ai' => $usedExternalAi,
+                    'bilingual_review_status' => $reviewIncidentReason === null ? ($descriptionEs !== null ? 'ok' : 'not_requested') : 'failed',
                 ],
             ]);
         });
+
+        if ($reviewIncidentReason !== null) {
+            app(ReleaseTelegramDigest::class)->captureReviewIncident($release, $reviewIncidentReason);
+        }
 
         Log::info('ReleaseEmailIntakeService: propuesta registrada en bandeja Por revisar', [
             'new_release_id' => $release->id,
@@ -442,8 +510,22 @@ class ReleaseEmailIntakeService
 
     private function detectReleaseType(string $subject, string $body): string
     {
+        $cleanSubject = mb_strtolower($subject);
+        if (preg_match('/\b(nuevo\s+[aá]lbum|new\s+album|studio\s+album|full\s+album|debut\s+album|\d+(?:st|nd|rd|th)\s+album|disco\s+de\s+estudio)\b/iu', $cleanSubject)) {
+            return 'album';
+        }
+        if (preg_match('/\b(nuevo\s+ep|new\s+ep|\bep\b)\b/iu', $cleanSubject)) {
+            return 'ep';
+        }
+        if (preg_match('/\b(nuevo\s+sencillo|new\s+single|lead\s+single|single|sencillo|videoclip)\b/iu', $cleanSubject)) {
+            return 'single';
+        }
+
         $combined = mb_strtolower($subject.' '.$body);
 
+        if (preg_match('/\b(?:(?:new|debut|lead|first|second|third|fourth|latest|upcoming)\s+single|(?:nuevo|primer|segundo|tercer|cuarto|[uú]ltimo)\s+sencillo|sencillo\s+de\s+adelanto|single\s+de\s+adelanto)\b/iu', $combined)) {
+            return 'single';
+        }
         if (preg_match('/\b(nuevo\s+[aá]lbum|new\s+album|studio\s+album|full\s+album|debut\s+album|\d+(?:st|nd|rd|th)\s+album|disco\s+de\s+estudio)\b/iu', $combined)) {
             return 'album';
         }
@@ -599,6 +681,45 @@ class ReleaseEmailIntakeService
         }
 
         return array_values($folders);
+    }
+
+    private function hasExistingDuplicateProposal(
+        string $artistName,
+        string $releaseTitle,
+        ?string $musicalReleaseDate,
+        string $bodyText,
+        string $releaseType = ''
+    ): bool {
+        $normalizedArtist = mb_strtolower(trim($artistName));
+        $normalizedTitle = mb_strtolower(trim($releaseTitle));
+
+        $query = NewRelease::withTrashed();
+        $hasCondition = false;
+
+        $sanitized = app(ReleaseBilingualReviewGenerator::class)->sanitizeSourceMaterial($bodyText);
+        if ($sanitized !== '' && \Illuminate\Support\Facades\Schema::hasColumn('new_releases', 'review_content_hash')) {
+            $hash = app(ReleaseBilingualReviewGenerator::class)->buildContentHash(
+                $artistName,
+                $releaseTitle,
+                $musicalReleaseDate,
+                $sanitized,
+                $releaseType
+            );
+            $query->where('review_content_hash', $hash);
+            $hasCondition = true;
+        }
+
+        if ($normalizedArtist !== '' && $normalizedTitle !== '' && $musicalReleaseDate !== null) {
+            $method = $hasCondition ? 'orWhere' : 'where';
+            $query->{$method}(function ($sub) use ($normalizedArtist, $normalizedTitle, $musicalReleaseDate): void {
+                $sub->whereRaw('LOWER(TRIM(artist_name)) = ?', [$normalizedArtist])
+                    ->whereRaw('LOWER(TRIM(title)) = ?', [$normalizedTitle])
+                    ->whereDate('released_at', $musicalReleaseDate);
+            });
+            $hasCondition = true;
+        }
+
+        return $hasCondition && $query->exists();
     }
 
     private function normalizeMessageId(string $raw): string

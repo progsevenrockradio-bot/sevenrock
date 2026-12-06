@@ -22,6 +22,9 @@ class ReleaseTelegramDigest
         if ($event === 'pending' && $release->effectiveReviewStatus() !== NewRelease::REVIEW_PENDING) {
             return;
         }
+        if ($event === 'pending' && DB::table('release_telegram_events')->where('new_release_id', $release->id)->where('event', 'failed')->exists()) {
+            return;
+        }
         $reasons = $release->missingFieldsSummary();
         if (in_array($release->security_status, ['held_security', 'rejected', 'failed_metadata'], true)) {
             $reasons[] = 'Retención de seguridad';
@@ -42,7 +45,49 @@ class ReleaseTelegramDigest
         if ($event === 'pending') {
             DB::table('release_telegram_events')->where('new_release_id', $release->id)->where('event', 'pending')->where('fingerprint', '!=', $fingerprint)->whereNull('notified_at')->update(['notified_at' => now(), 'last_error' => 'superseded']);
         }
+    }
 
+    /**
+     * Registra un aviso único de incidencia editorial/IA con enlace administrativo para corregirla.
+     */
+    public function captureReviewIncident(NewRelease $release, string $reason): void
+    {
+        if (! filter_var(ReleaseIntakeSetting::getValue('telegram_enabled', '0'), FILTER_VALIDATE_BOOLEAN)) {
+            return;
+        }
+
+        $cleanReason = Str::limit(trim(strip_tags($reason)), 300);
+        if ($cleanReason === '') {
+            $cleanReason = 'Falta o falló la validación de la reseña editorial bilingüe.';
+        }
+
+        $reasons = $release->missingFieldsSummary();
+        $networks = [];
+        foreach (ReleaseSocialLinks::HOSTS as $n => $hosts) {
+            if (app(ReleaseSocialLinks::class)->normalize((string) $release->{$n.'_url'}, $n)) {
+                $networks[] = $n;
+            }
+        }
+
+        $payload = [
+            'title' => Str::limit($release->artist_name.' — '.$release->title, 140),
+            'ready' => false,
+            'reasons' => $reasons,
+            'networks' => $networks,
+            'error' => $cleanReason,
+            'edit_url' => route('admin.new-releases.edit', $release),
+        ];
+
+        $fingerprint = hash('sha256', $release->id.'|failed|bilingual_review|'.$cleanReason);
+
+        DB::table('release_telegram_events')->insertOrIgnore([
+            'new_release_id' => $release->id,
+            'event' => 'failed',
+            'fingerprint' => $fingerprint,
+            'payload' => json_encode($payload),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     public function captureRecent(): void
@@ -115,8 +160,10 @@ class ReleaseTelegramDigest
                 $lines[] = 'Redes: '.($p['networks'] ? implode(', ', $p['networks']) : 'no incluidas');
                 if ($type === 'pending' && $p['reasons']) {
                     $lines[] = 'Falta/revisar: '.Str::limit(implode(', ', $p['reasons']), 200);
-                }if ($type === 'failed') {
+                }
+                if ($type === 'failed') {
                     $lines[] = $p['error'];
+                    $lines[] = 'Corregir: '.($p['edit_url'] ?? route('admin.new-releases.edit', $e->new_release_id));
                 }
             }
             $lines[] = "\nRevisar: ".url('/admin/new-releases?tab='.($type === 'published' ? 'published' : 'pending_review'));

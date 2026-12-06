@@ -223,9 +223,15 @@
     </div>
 
     <div class="md:col-span-2">
-        <label class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Reseña editorial verificada</label>
-        <textarea name="description" rows="5" class="w-full rounded-lg border border-white/10 bg-black/40 px-3.5 py-2 text-sm text-gray-100 focus:border-[#c32720] focus:outline-none" placeholder="Escribe o revisa la reseña verificada antes de publicar...">{{ old('description', str_replace(['\r\n', '\r', '\n'], "\n", $newRelease->description ?? '')) }}</textarea>
+        <label for="release-description-es" class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Reseña editorial verificada (Español)</label>
+        <textarea id="release-description-es" name="description" rows="5" lang="es" class="w-full rounded-lg border border-white/10 bg-black/40 px-3.5 py-2 text-sm text-gray-100 focus:border-[#c32720] focus:outline-none" placeholder="Escribe o revisa la reseña en español antes de publicar...">{{ old('description', str_replace(['\r\n', '\r', '\n'], "\n", $newRelease->description ?? '')) }}</textarea>
         @error('description') <p class="mt-1 text-xs text-rose-400">{{ $message }}</p> @enderror
+    </div>
+
+    <div class="md:col-span-2">
+        <label for="release-description-en" class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Reseña editorial verificada (English)</label>
+        <textarea id="release-description-en" name="description_en" rows="5" lang="en" class="w-full rounded-lg border border-white/10 bg-black/40 px-3.5 py-2 text-sm text-gray-100 focus:border-[#c32720] focus:outline-none" placeholder="Write or review the verified English review before publishing...">{{ old('description_en', str_replace(['\r\n', '\r', '\n'], "\n", $newRelease->description_en ?? '')) }}</textarea>
+        @error('description_en') <p class="mt-1 text-xs text-rose-400">{{ $message }}</p> @enderror
     </div>
 </div>
 

@@ -1,0 +1,47 @@
+{
+  "target": {
+    "id": 269,
+    "slug": "pendulum-measure-for-measure",
+    "title": "Pendulum",
+    "artist_name": "Measure for Measure",
+    "expected_current_release_type": "album",
+    "expected_current_spotify_url": "https://open.spotify.com/album/07nKWnPh0f081nMGsjdsXW"
+  },
+  "updates": {
+    "description": "Measure for Measure, banda procedente de Colchester (Reino Unido), lanzó el 4 de diciembre de 2026 «Pendulum», su segundo sencillo tras la buena acogida de su debut «Murder in the Streets». El tema formará parte de su álbum de debut, previsto para principios de 2027, y se mueve dentro de un rock y metal moderno de corte gótico, sinfónico y progresivo.\n\nEn lo lírico, «Pendulum» retoma el símbolo del péndulo descendente inmortalizado por Edgar Allan Poe para reflexionar sobre el paso ineludible del tiempo y la mortalidad, evocando el momento en que la juventud comienza a desvanecerse ante su avance.\n\nCon un nombre que alude a una de las comedias más oscuras de Shakespeare, Measure for Measure es el proyecto de la cantante y compositora principal Heidi Crowell, graduada en Literatura por la Universidad de Essex, formado junto a su compañero Wayne Thompson como una celebración musical de la narrativa, las historias propias y los tropos literarios clásicos llevados a una audiencia actual.",
+    "description_en": "Colchester, UK-based band Measure for Measure released \"Pendulum\" on December 4, 2026, marking their second single following the positive reception to their debut single \"Murder in the Streets.\" The track will also appear on their debut album, due in early 2027, blending modern gothic, symphonic, and progressive rock and metal.\n\nLyrically, \"Pendulum\" draws on the descending pendulum symbol immortalized by Edgar Allan Poe to explore the inescapable passage of time and mortality, evoking the moment youth begins to fade in its path.\n\nNamed as a nod to one of Shakespeare's darker comedies, Measure for Measure is the project of singer and lead songwriter Heidi Crowell, a Literature graduate of the University of Essex, formed with her partner Wayne Thompson as a musical celebration of storytelling, original narratives, and timeless literary tropes reimagined for a modern audience.",
+    "release_type": "single",
+    "spotify_url": null,
+    "review_content_hash": "7e5ed6935b6eb6fe790646b4514f55ae3743c75af3f21a1ebe678d0306589264"
+  },
+  "guards": {
+    "clear_spotify_only_if_matches": "https://open.spotify.com/album/07nKWnPh0f081nMGsjdsXW",
+    "do_not_modify_fields": [
+      "released_at",
+      "published_at",
+      "announced_at",
+      "cover_image",
+      "cover_source",
+      "cover_permission_credit",
+      "youtube_url",
+      "official_url",
+      "facebook_url",
+      "instagram_url",
+      "download_url",
+      "audio_path",
+      "is_active",
+      "show_in_feed",
+      "review_status",
+      "broadcast_approved",
+      "broadcast_approved_at",
+      "broadcast_approved_by"
+    ]
+  },
+  "verification": {
+    "source_snapshot": "/tmp/pendulum-original-source-20261206.json",
+    "sanitized_source_length": 1490,
+    "spotify_oembed_title": "Murder in the Streets",
+    "spotify_page_title": "Listen to Murder in the Streets - Single by Measure for Measure | Spotify",
+    "validated_by": "ReleaseBilingualReviewGenerator::validateBilingualReviews"
+  }
+}
