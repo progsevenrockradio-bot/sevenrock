@@ -304,39 +304,45 @@ class ReleaseEmailIntakeService
         }
 
         if (! $isSpoofing && ReleaseIntakeSetting::useExternalAi()) {
-            $tempRelease = new NewRelease([
-                'title' => $releaseTitle,
-                'artist_name' => $artistName,
-                'release_type' => $releaseType,
-                'released_at' => $musicalReleaseDate,
-                'proposal_summary' => $proposalSummary,
-                'source_subject' => mb_substr($subject, 0, 255),
-                'source_message_id' => $messageId !== '' ? mb_substr($messageId, 0, 255) : null,
-            ]);
+            $titleContradiction = app(ReleaseCatalogAuditor::class)->detectTitleContradiction($releaseTitle, $bodyText);
 
-            $reviewResult = app(ReleaseBilingualReviewGenerator::class)->generateForRelease(
-                $tempRelease,
-                $bodyText,
-                [
-                    'artist_name' => $artistName,
+            if ($titleContradiction !== null) {
+                $reviewIncidentReason = $titleContradiction;
+            } else {
+                $tempRelease = new NewRelease([
                     'title' => $releaseTitle,
+                    'artist_name' => $artistName,
                     'release_type' => $releaseType,
                     'released_at' => $musicalReleaseDate,
-                    'spotify_url' => $links['spotify'],
-                    'youtube_url' => $links['youtube'],
-                    'official_url' => $links['official'],
-                ]
-            );
+                    'proposal_summary' => $proposalSummary,
+                    'source_subject' => mb_substr($subject, 0, 255),
+                    'source_message_id' => $messageId !== '' ? mb_substr($messageId, 0, 255) : null,
+                ]);
 
-            $reviewContentHash = $reviewResult['content_hash'] ?? null;
-            $usedExternalAi = (bool) ($reviewResult['used_ai'] ?? false);
+                $reviewResult = app(ReleaseBilingualReviewGenerator::class)->generateForRelease(
+                    $tempRelease,
+                    $bodyText,
+                    [
+                        'artist_name' => $artistName,
+                        'title' => $releaseTitle,
+                        'release_type' => $releaseType,
+                        'released_at' => $musicalReleaseDate,
+                        'spotify_url' => $links['spotify'],
+                        'youtube_url' => $links['youtube'],
+                        'official_url' => $links['official'],
+                    ]
+                );
 
-            if (in_array($reviewResult['status'], ['ok', 'reused'], true)) {
-                $descriptionEs = $reviewResult['review_es'];
-                $descriptionEn = $reviewResult['review_en'];
-                $reviewGeneratedAt = now();
-            } else {
-                $reviewIncidentReason = $reviewResult['reason'] ?? 'No se pudieron generar ambas reseñas (Español/English).';
+                $reviewContentHash = $reviewResult['content_hash'] ?? null;
+                $usedExternalAi = (bool) ($reviewResult['used_ai'] ?? false);
+
+                if (in_array($reviewResult['status'], ['ok', 'reused'], true)) {
+                    $descriptionEs = $reviewResult['review_es'];
+                    $descriptionEn = $reviewResult['review_en'];
+                    $reviewGeneratedAt = now();
+                } else {
+                    $reviewIncidentReason = $reviewResult['reason'] ?? 'No se pudieron generar ambas reseñas (Español/English).';
+                }
             }
         }
 
@@ -508,7 +514,7 @@ class ReleaseEmailIntakeService
         }
     }
 
-    private function detectReleaseType(string $subject, string $body): string
+    public function detectReleaseType(string $subject, string $body): string
     {
         $cleanSubject = mb_strtolower($subject);
         if (preg_match('/\b(nuevo\s+[aá]lbum|new\s+album|studio\s+album|full\s+album|debut\s+album|\d+(?:st|nd|rd|th)\s+album|disco\s+de\s+estudio)\b/iu', $cleanSubject)) {

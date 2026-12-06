@@ -6,6 +6,7 @@ namespace App\Services\ReleaseIntake;
 
 use App\Models\NewRelease;
 use App\Services\AiParserManager;
+use App\Services\AiUsageTracker;
 use App\Services\EmailSafetyValidator;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
@@ -222,6 +223,20 @@ class ReleaseBilingualReviewGenerator
             ];
         }
 
+        if (app(AiUsageTracker::class)->isDailyLimitReached()) {
+            $reason = 'Límite diario global de llamadas a la IA alcanzado.';
+
+            return [
+                'status' => 'rate_limited',
+                'review_es' => null,
+                'review_en' => null,
+                'content_hash' => $contentHash,
+                'used_ai' => false,
+                'issues' => [$reason],
+                'reason' => $reason,
+            ];
+        }
+
         $prompt = $this->buildPrompt($artist, $title, $releaseType, $releasedAtStr, $sanitizedSource, $verifiedContext);
         $schema = [
             'type' => 'object',
@@ -376,6 +391,20 @@ class ReleaseBilingualReviewGenerator
             ];
         }
 
+        if (app(AiUsageTracker::class)->isDailyLimitReached()) {
+            $reason = 'Límite diario global de llamadas a la IA alcanzado.';
+
+            return [
+                'status' => 'rate_limited',
+                'review_es' => $preservedEs !== '' ? $preservedEs : null,
+                'review_en' => $preservedEn !== '' ? $preservedEn : null,
+                'content_hash' => $contentHash,
+                'used_ai' => false,
+                'issues' => [$reason],
+                'reason' => $reason,
+            ];
+        }
+
         $fieldKey = $targetLang === 'en' ? 'review_en' : 'review_es';
         $prompt = $this->buildTranslationPrompt($artist, $title, $releaseType, $releasedAtStr, $preservedSource, $targetLang);
         $schema = [
@@ -440,6 +469,40 @@ class ReleaseBilingualReviewGenerator
     }
 
     /**
+     * Comprueba una reseña individual (longitud mínima, ausencia de texto promocional crudo y seguridad editorial).
+     *
+     * @return array<int, string>
+     */
+    public function validateSingleReview(NewRelease $release, string $langLabel, ?string $rawText): array
+    {
+        $issues = [];
+        $text = $this->normalizeGeneratedText((string) ($rawText ?? ''));
+
+        if ($text === '' || mb_strlen($text) < self::MIN_REVIEW_LENGTH) {
+            return ["Falta una reseña válida en {$langLabel}."];
+        }
+
+        $lower = mb_strtolower($text);
+        foreach (self::RAW_PROMO_MARKERS as $marker) {
+            if (str_contains($lower, $marker)) {
+                $issues[] = "La reseña en {$langLabel} contiene texto promocional o de plantilla sin editar ({$marker}).";
+                break;
+            }
+        }
+
+        $safety = $this->safetyValidator->validateEditorialSafety([
+            'title' => (string) $release->title,
+            'excerpt' => '',
+            'content' => $text,
+        ]);
+        if (! ($safety['is_safe'] ?? false)) {
+            $issues[] = "Seguridad editorial en {$langLabel}: " . implode(', ', (array) ($safety['violations'] ?? []));
+        }
+
+        return $issues;
+    }
+
+    /**
      * Comprueba que ambas reseñas son válidas, seguras y coherentes con los hechos del lanzamiento.
      *
      * @return array{valid: bool, issues: array<int, string>}
@@ -454,39 +517,14 @@ class ReleaseBilingualReviewGenerator
         $es = $this->normalizeGeneratedText((string) ($reviewEs ?? ''));
         $en = $this->normalizeGeneratedText((string) ($reviewEn ?? ''));
 
-        if ($es === '' || mb_strlen($es) < self::MIN_REVIEW_LENGTH) {
-            $issues[] = 'Falta una reseña válida en español.';
-        }
+        $issues = array_merge(
+            $issues,
+            $this->validateSingleReview($release, 'español', $es),
+            $this->validateSingleReview($release, 'inglés', $en),
+        );
 
-        if ($en === '' || mb_strlen($en) < self::MIN_REVIEW_LENGTH) {
-            $issues[] = 'Falta una reseña válida en inglés.';
-        }
-
-        if ($es !== '' && $en !== '' && mb_strtolower($es) === mb_strtolower($en)) {
+        if ($es !== '' && $en !== '' && mb_strlen($es) >= self::MIN_REVIEW_LENGTH && mb_strlen($en) >= self::MIN_REVIEW_LENGTH && mb_strtolower($es) === mb_strtolower($en)) {
             $issues[] = 'Las reseñas en español e inglés son idénticas (falta traducción real).';
-        }
-
-        foreach (['español' => $es, 'inglés' => $en] as $langLabel => $text) {
-            if ($text === '') {
-                continue;
-            }
-
-            $lower = mb_strtolower($text);
-            foreach (self::RAW_PROMO_MARKERS as $marker) {
-                if (str_contains($lower, $marker)) {
-                    $issues[] = "La reseña en {$langLabel} contiene texto promocional o de plantilla sin editar ({$marker}).";
-                    break;
-                }
-            }
-
-            $safety = $this->safetyValidator->validateEditorialSafety([
-                'title' => (string) $release->title,
-                'excerpt' => '',
-                'content' => $text,
-            ]);
-            if (! ($safety['is_safe'] ?? false)) {
-                $issues[] = "Seguridad editorial en {$langLabel}: " . implode(', ', (array) ($safety['violations'] ?? []));
-            }
         }
 
         // Coherencia básica de fecha real: no introducir un año de lanzamiento incompatible con released_at ni inventado

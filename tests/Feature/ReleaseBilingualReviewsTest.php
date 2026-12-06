@@ -8,9 +8,11 @@ use App\Models\ExternalProgramSetting;
 use App\Models\NewRelease;
 use App\Models\ReleaseIntakeSender;
 use App\Models\ReleaseIntakeSetting;
+use App\Models\ThemeSetting;
 use App\Models\User;
 use App\Services\AiParserManager;
 use App\Services\ReleaseIntake\ReleaseBilingualReviewGenerator;
+use App\Services\ReleaseIntake\ReleaseCatalogAuditor;
 use App\Services\ReleaseIntake\ReleaseEmailIntakeService;
 use App\Services\ReleaseIntake\ReleaseTelegramDigest;
 use Carbon\Carbon;
@@ -49,8 +51,12 @@ final class ReleaseBilingualReviewsTest extends TestCase
     protected function tearDown(): void
     {
         Carbon::setTestNow();
-        Mockery::close();
-        parent::tearDown();
+        ThemeSetting::clearCache();
+        try {
+            parent::tearDown();
+        } finally {
+            Mockery::close();
+        }
     }
 
     /**
@@ -717,5 +723,726 @@ final class ReleaseBilingualReviewsTest extends TestCase
 
         $this->assertTrue($validation['valid'], implode('; ', $validation['issues']));
         $this->assertSame([], $validation['issues']);
+    }
+
+    public function test_catalog_auditor_detects_contradictions_links_mojibake_duplicates_and_embargo_without_modifying_records(): void
+    {
+        Http::fake([
+            'open.spotify.com/oembed*' => Http::response(['title' => 'Different Song Alt'], 200),
+            'www.youtube.com/oembed*' => Http::response(['title' => 'Real Track Live', 'author_name' => 'Vetten Äpärät'], 200),
+        ]);
+
+        // 1. Ficha bilingüe completa correcta con diacríticos legítimos
+        $ok = $this->createRelease([
+            'slug' => 'ok-bilingue',
+            'title' => 'Äiti',
+            'artist_name' => 'Vetten Äpärät',
+            'release_type' => 'single',
+            'released_at' => '2026-11-20',
+            'spotify_url' => null,
+            'youtube_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+            'description' => 'Vetten Äpärät lanzó el sencillo Äiti el 20 de noviembre de 2026 con gran potencia sonora.',
+            'description_en' => 'Vetten Äpärät released the single Äiti on November 20, 2026 with crisp rock energy.',
+            'proposal_summary' => 'Vetten Äpärät new single Äiti released on November 20, 2026.',
+        ]);
+
+        // 2. Solo español válido => elegible automáticamente para traducir a inglés
+        $needsEn = $this->createRelease([
+            'slug' => 'fuga-nocturna-odissea',
+            'title' => 'Fuga Nocturna',
+            'artist_name' => 'Odissea Rock',
+            'release_type' => 'single',
+            'released_at' => '2026-10-15',
+            'spotify_url' => 'https://open.spotify.com/album/wrong123',
+            'description' => 'Odissea Rock presentó su tema Fuga Nocturna el 15 de octubre de 2026 con guitarras melódicas.',
+            'description_en' => null,
+        ]);
+
+        // Duplicado intencional de artista+título (debe detectarse sin eliminarse)
+        $dup = $this->createRelease([
+            'slug' => 'fuga-nocturna-odissea-1',
+            'title' => 'Fuga Nocturna',
+            'artist_name' => 'Odissea Rock',
+            'release_type' => 'single',
+            'released_at' => '2026-10-15',
+            'spotify_url' => null,
+            'description' => 'Odissea Rock presentó su tema Fuga Nocturna el 15 de octubre de 2026 con guitarras melódicas.',
+            'description_en' => 'Odissea Rock released Fuga Nocturna on October 15, 2026 with melodic guitars.',
+        ]);
+
+        // 3. Sin reseñas pero con material válido limpio => elegible para redactar ambas
+        $needsBoth = $this->createRelease([
+            'slug' => 'clean-missing-both',
+            'title' => 'Towards The Sun',
+            'artist_name' => 'Ronaldo Aguiar',
+            'release_type' => 'single',
+            'released_at' => '2026-11-27',
+            'spotify_url' => null,
+            'description' => null,
+            'description_en' => null,
+            'source_subject' => 'Ronaldo Aguiar - Towards The Sun - 27th November 2026',
+            'proposal_summary' => 'Ronaldo Aguiar presents his new single Towards The Sun on November 27, 2026 combining hard rock riffs.',
+        ]);
+
+        // 4. Caso tipo Amarax #265: ficha dice "Heavy Metal Heroes", pero el correo dice "Heavy Metal Kids"
+        $amarax = $this->createRelease([
+            'slug' => 'heavy-metal-heroes-amarax-test',
+            'title' => 'Heavy Metal Heroes',
+            'artist_name' => 'Amarax',
+            'release_type' => 'album',
+            'released_at' => '2026-11-27',
+            'spotify_url' => null,
+            'description' => null,
+            'description_en' => null,
+            'source_subject' => 'Amarax - Heavy Metal Heroes - 27th November 2026',
+            'proposal_summary' => 'Second single from Amarax titled Heavy Metal Kids, ahead of the new album in 2027.',
+        ]);
+
+        // 5. Mojibake + embargo activo visible
+        $mojibakeEmbargo = $this->createRelease([
+            'slug' => 'mojibake-embargo',
+            'title' => 'MÃºsica Oscura',
+            'artist_name' => 'Band Test',
+            'release_type' => 'single',
+            'released_at' => '2026-11-01',
+            'spotify_url' => null,
+            'cover_image' => '',
+            'is_active' => true,
+            'is_embargo_active' => true,
+            'embargo_until' => Carbon::create(2026, 12, 20, 0, 0, 0, 'Europe/Madrid'),
+            'description' => 'Reseña válida larga sobre Band Test lanzada el 1 de noviembre de 2026.',
+            'description_en' => null,
+        ]);
+
+        $report = app(ReleaseCatalogAuditor::class)->auditCollection(
+            NewRelease::query()->orderBy('id')->get(),
+            true
+        );
+
+        $this->assertSame(6, $report['summary']['total']);
+        $this->assertSame(1, $report['summary']['duplicate_groups']);
+
+        $bySlug = collect($report['items'])->keyBy('slug');
+
+        $this->assertSame('ok', $bySlug['ok-bilingue']['category']);
+        $this->assertSame([], $bySlug['ok-bilingue']['incidents']);
+
+        $this->assertSame('needs_translation_en', $bySlug['fuga-nocturna-odissea']['category']);
+        $this->assertTrue($bySlug['fuga-nocturna-odissea']['auto_eligible']);
+        $this->assertStringContainsString('spotify_link_mismatch', implode('|', $bySlug['fuga-nocturna-odissea']['incidents']));
+        $this->assertStringContainsString('potential_duplicate', implode('|', $bySlug['fuga-nocturna-odissea']['incidents']));
+
+        $this->assertSame('needs_both_reviews', $bySlug['clean-missing-both']['category']);
+        $this->assertTrue($bySlug['clean-missing-both']['auto_eligible']);
+
+        $this->assertSame('manual_review', $bySlug['heavy-metal-heroes-amarax-test']['category']);
+        $this->assertFalse($bySlug['heavy-metal-heroes-amarax-test']['auto_eligible']);
+        $this->assertStringContainsString('title_contradiction', implode('|', $bySlug['heavy-metal-heroes-amarax-test']['blocking_issues']));
+        $this->assertStringContainsString('release_type_contradiction', implode('|', $bySlug['heavy-metal-heroes-amarax-test']['incidents']));
+
+        $this->assertSame('manual_review', $bySlug['mojibake-embargo']['category']);
+        $this->assertFalse($bySlug['mojibake-embargo']['auto_eligible']);
+        $this->assertStringContainsString('mojibake', implode('|', $bySlug['mojibake-embargo']['incidents']));
+        $this->assertStringContainsString('active_embargo_visible', implode('|', $bySlug['mojibake-embargo']['blocking_issues']));
+        $this->assertStringContainsString('missing_cover', implode('|', $bySlug['mojibake-embargo']['incidents']));
+
+        // No debe haberse modificado ni borrado ningún duplicado o título
+        $this->assertSame(2, NewRelease::query()->where('artist_name', 'Odissea Rock')->count());
+        $this->assertSame('Heavy Metal Heroes', $amarax->fresh()->title);
+    }
+
+    public function test_backfill_command_supports_small_batches_resume_ai_budget_logging_export_and_skips_completed_and_contradictions(): void
+    {
+        Http::fake();
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'srr-batch-' . uniqid();
+        mkdir($tmpDir, 0777, true);
+        $resumeFile = $tmpDir . DIRECTORY_SEPARATOR . 'resume.json';
+        $logFile = $tmpDir . DIRECTORY_SEPARATOR . 'batch.jsonl';
+        $exportAuditFile = $tmpDir . DIRECTORY_SEPARATOR . 'audit_export.json';
+
+        try {
+            $complete = $this->createRelease([
+                'slug' => 'batch-1-complete',
+                'title' => 'Complete Track',
+                'artist_name' => 'Alpha Band',
+                'released_at' => '2026-12-01',
+                'description' => 'Alpha Band presentó Complete Track el 1 de diciembre de 2026 con sonido directo.',
+                'description_en' => 'Alpha Band released Complete Track on December 1, 2026 with direct rock sound.',
+            ]);
+
+            $amaraxContradiction = $this->createRelease([
+                'slug' => 'batch-2-amarax-contradiction',
+                'title' => 'Heavy Metal Heroes',
+                'artist_name' => 'Amarax',
+                'release_type' => 'album',
+                'released_at' => '2026-11-27',
+                'description' => null,
+                'description_en' => null,
+                'proposal_summary' => 'New single from Amarax titled Heavy Metal Kids coming November 27, 2026.',
+            ]);
+
+            $esOne = $this->createRelease([
+                'slug' => 'batch-3-es-one',
+                'title' => 'Track Three',
+                'artist_name' => 'Gamma',
+                'released_at' => '2026-11-20',
+                'description' => 'Gamma publicó Track Three el 20 de noviembre de 2026 en edición oficial de estudio.',
+                'description_en' => null,
+            ]);
+
+            $esTwo = $this->createRelease([
+                'slug' => 'batch-4-es-two',
+                'title' => 'Track Four',
+                'artist_name' => 'Delta',
+                'released_at' => '2026-11-21',
+                'description' => 'Delta estrenó Track Four el 21 de noviembre de 2026 con riffs pesados y gran producción.',
+                'description_en' => null,
+            ]);
+
+            $missingBoth = $this->createRelease([
+                'slug' => 'batch-5-missing-both',
+                'title' => 'Towards The Sun',
+                'artist_name' => 'Ronaldo Aguiar',
+                'released_at' => '2026-11-27',
+                'description' => null,
+                'description_en' => null,
+                'proposal_summary' => 'Ronaldo Aguiar delivers Towards The Sun on November 27, 2026 with soaring guitars.',
+            ]);
+
+            // Auditoría con exportación revisable antes de aplicar lotes (0 llamadas a IA)
+            $mockAi = Mockery::mock(AiParserManager::class);
+            $mockAi->shouldReceive('hasAnyProvider')->times(3)->andReturn(true);
+            $mockAi->shouldReceive('generateStructured')
+                ->times(3)
+                ->andReturn(
+                    ['review_en' => 'Gamma published Track Three on November 20, 2026 in an official studio edition.'],
+                    ['review_en' => 'Delta premiered Track Four on November 21, 2026 with heavy riffs and tight production.'],
+                    [
+                        'review_es' => 'Ronaldo Aguiar publica Towards The Sun el 27 de noviembre de 2026 con guitarras vibrantes.',
+                        'review_en' => 'Ronaldo Aguiar releases Towards The Sun on November 27, 2026 with soaring guitars.',
+                    ]
+                );
+            $this->app->instance(AiParserManager::class, $mockAi);
+
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--audit' => true,
+                '--export-batch' => $exportAuditFile,
+            ])->assertExitCode(0);
+
+            $auditJson = json_decode((string) file_get_contents($exportAuditFile), true);
+            $this->assertSame(5, $auditJson['summary']['total']);
+            $this->assertCount(3, $auditJson['ready_candidates']);
+            $this->assertCount(1, $auditJson['manual_review_incidents']);
+            $this->assertSame('batch-2-amarax-contradiction', $auditJson['manual_review_incidents'][0]['slug']);
+
+            // Lote 1: máximo 2 fichas y tope de 2 llamadas IA => procesa solo esOne y esTwo; detiene antes de missingBoth
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--limit' => 2,
+                '--max-ai-calls' => 2,
+                '--resume-file' => $resumeFile,
+                '--log-file' => $logFile,
+            ])->assertExitCode(0);
+
+            $this->assertNotNull($esOne->fresh()->description_en);
+            $this->assertNotNull($esTwo->fresh()->description_en);
+            $this->assertSame('Gamma publicó Track Three el 20 de noviembre de 2026 en edición oficial de estudio.', $esOne->fresh()->description);
+            $this->assertNull($missingBoth->fresh()->description);
+            $this->assertNull($amaraxContradiction->fresh()->description);
+            $this->assertSame('batch-3-es-one', $esOne->fresh()->slug);
+            $this->assertFalse($esOne->fresh()->isApprovedForBroadcast());
+
+            $resumeState1 = json_decode((string) file_get_contents($resumeFile), true);
+            $this->assertSame($esTwo->id, $resumeState1['apply_last_id']);
+            $this->assertSame(0, $resumeState1['dry_run_last_id']);
+            $this->assertSame($esTwo->id, $resumeState1['cursors']['apply']['last_id']);
+            $this->assertSame(2, $resumeState1['cursors']['apply']['ai_calls_used']);
+            $this->assertSame('limit', $resumeState1['cursors']['apply']['stopped_by']);
+
+            // Lote 2: reanuda desde resumeFile => procesa únicamente missingBoth (1 llamada IA)
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--limit' => 2,
+                '--max-ai-calls' => 2,
+                '--resume-file' => $resumeFile,
+                '--log-file' => $logFile,
+            ])->assertExitCode(0);
+
+            $this->assertNotNull($missingBoth->fresh()->description);
+            $this->assertNotNull($missingBoth->fresh()->description_en);
+            $this->assertNull($amaraxContradiction->fresh()->description);
+
+            // Lote 3 (re-ejecución idempotente): ya completas => 0 llamadas adicionales a IA
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--limit' => 5,
+                '--max-ai-calls' => 5,
+                '--log-file' => $logFile,
+            ])->assertExitCode(0);
+
+            $this->assertSame(
+                'Alpha Band presentó Complete Track el 1 de diciembre de 2026 con sonido directo.',
+                $complete->fresh()->description
+            );
+            $logLines = array_filter(explode("\n", trim((string) file_get_contents($logFile))));
+            $this->assertGreaterThanOrEqual(4, count($logLines));
+        } finally {
+            @unlink($resumeFile);
+            @unlink($logFile);
+            @unlink($exportAuditFile);
+            @rmdir($tmpDir);
+        }
+    }
+
+    public function test_enabling_use_external_ai_via_admin_settings_generates_both_reviews_on_intake_and_holds_contradictions(): void
+    {
+        $nonAdmin = User::factory()->create(['is_admin' => false]);
+        $admin = User::factory()->create(['is_admin' => true]);
+
+        ReleaseIntakeSetting::setValue('enabled', '1');
+        ReleaseIntakeSetting::setValue('mailbox_email', 'prensa@sevenrockradio.test');
+        ReleaseIntakeSetting::setValue('since_date', '2026-12-01');
+        ReleaseIntakeSetting::setValue('use_external_ai', '0');
+        ReleaseIntakeSetting::setValue('telegram_enabled', '1');
+        ReleaseIntakeSetting::setValue('telegram_since', now()->subMinute()->toDateTimeString());
+        ExternalProgramSetting::setValue('telegram_chat_id', '999888');
+
+        $this->actingAs($nonAdmin)
+            ->post(route('admin.new-releases.intake.settings'), ['use_external_ai' => '1'])
+            ->assertForbidden();
+
+        // Admin activa use_external_ai conservando buzón, fecha y Telegram
+        $this->actingAs($admin)
+            ->post(route('admin.new-releases.intake.settings'), [
+                'enabled' => '1',
+                'mailbox_email' => 'prensa@sevenrockradio.test',
+                'since_date' => '2026-12-01',
+                'use_external_ai' => '1',
+                'telegram_enabled' => '1',
+                'promoter_email_enabled' => '0',
+            ])
+            ->assertRedirect(route('admin.new-releases.index', ['intake_panel' => 1]));
+
+        $this->assertTrue(ReleaseIntakeSetting::isEnabled());
+        $this->assertTrue(ReleaseIntakeSetting::useExternalAi());
+        $this->assertSame('prensa@sevenrockradio.test', ReleaseIntakeSetting::getValue('mailbox_email'));
+
+        $sender = ReleaseIntakeSender::query()->create([
+            'email' => 'agency@ok.test',
+            'entity_name' => 'OK Agency',
+            'entity_type' => 'agency',
+            'is_active' => true,
+        ]);
+
+        // 1 llamada IA para correo limpio; 0 llamadas IA para correo con contradicción tipo Amarax
+        $mockAi = Mockery::mock(AiParserManager::class);
+        $mockAi->shouldReceive('hasAnyProvider')->once()->andReturn(true);
+        $mockAi->shouldReceive('generateStructured')->once()->andReturn([
+            'review_es' => 'Shadow Rifle lanza Midnight Signal el 4 de diciembre de 2026 con nuevo sencillo en Spotify.',
+            'review_en' => 'Shadow Rifle releases Midnight Signal on December 4, 2026 as a new single on Spotify.',
+        ]);
+        $this->app->instance(AiParserManager::class, $mockAi);
+
+        Http::fake([
+            'api.telegram.org/*' => Http::response(['ok' => true, 'result' => ['message_id' => 91]], 200),
+        ]);
+
+        $intake = app(ReleaseEmailIntakeService::class);
+
+        $clean = $intake->ingestAuthorizedMessage([
+            'message_id' => '<clean-intake-ai-1@ok.test>',
+            'sender_email' => $sender->email,
+            'subject' => 'Shadow Rifle - Midnight Signal - 4th December 2026',
+            'body_text' => 'New single Midnight Signal from Shadow Rifle released on December 4, 2026.',
+            'body_html' => '<a href="https://open.spotify.com/track/midsig">Spotify</a>',
+            'raw_headers' => "Authentication-Results: mx.google.com; spf=pass; dkim=pass header.d=ok.test; dmarc=pass\r\n",
+            'received_at' => now(),
+        ], $sender);
+
+        $this->assertSame('registered', $clean['outcome']);
+        $cleanRelease = $clean['release']->fresh();
+        $this->assertFalse($cleanRelease->is_active);
+        $this->assertFalse($cleanRelease->isApprovedForBroadcast());
+        $this->assertTrue($cleanRelease->hasCompleteBilingualReviews());
+
+        $this->actingAs($admin)
+            ->post(route('admin.new-releases.approve', $cleanRelease))
+            ->assertRedirect(route('admin.new-releases.index', ['tab' => 'published']));
+
+        $cleanRelease->refresh();
+        $this->assertTrue($cleanRelease->is_active);
+        $this->assertFalse($cleanRelease->isApprovedForBroadcast());
+
+        // Correo contradictorio retenido sin llamar a IA y avisando por Telegram
+        $contradictory = $intake->ingestAuthorizedMessage([
+            'message_id' => '<contradiction-intake-ai-2@ok.test>',
+            'sender_email' => $sender->email,
+            'subject' => 'Amarax - Heavy Metal Heroes - 4th December 2026',
+            'body_text' => 'New single from Amarax called "Heavy Metal Kids" arrives on December 4, 2026.',
+            'raw_headers' => "Authentication-Results: mx.google.com; spf=pass; dkim=pass header.d=ok.test; dmarc=pass\r\n",
+            'received_at' => now(),
+        ], $sender);
+
+        $this->assertSame('registered', $contradictory['outcome']);
+        $held = $contradictory['release']->fresh();
+        $this->assertFalse($held->is_active);
+        $this->assertSame(NewRelease::REVIEW_PENDING, $held->review_status);
+        $this->assertSame('needs_review', $held->security_status);
+        $this->assertNull($held->description);
+        $this->assertNull($held->description_en);
+        $this->assertStringContainsString('Heavy Metal Kids', (string) $held->incident_reason);
+
+        $this->assertSame(1, DB::table('release_telegram_events')->where('new_release_id', $held->id)->where('event', 'failed')->count());
+
+        $digest = app(ReleaseTelegramDigest::class);
+        $this->assertSame(2, $digest->send()['sent']); // 1 publicado (Shadow Rifle) + 1 incidencia (Amarax)
+        $this->assertSame(0, $digest->send()['sent']); // Sin avisos duplicados
+    }
+
+    public function test_dry_run_cursor_does_not_advance_apply_cursor_and_rejects_legacy_dry_run_file(): void
+    {
+        Http::fake();
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'srr-cur-' . uniqid();
+        mkdir($tmpDir, 0777, true);
+        $resumeFile = $tmpDir . DIRECTORY_SEPARATOR . 'resume.json';
+        $legacyFile = $tmpDir . DIRECTORY_SEPARATOR . 'legacy_dry.json';
+
+        try {
+            $first = $this->createRelease([
+                'slug' => 'cursor-uno',
+                'title' => 'Cursor One',
+                'artist_name' => 'Band One',
+                'released_at' => '2026-11-10',
+                'description' => 'Band One publicó Cursor One el 10 de noviembre de 2026 en edición oficial.',
+                'description_en' => null,
+            ]);
+            $second = $this->createRelease([
+                'slug' => 'cursor-dos',
+                'title' => 'Cursor Two',
+                'artist_name' => 'Band Two',
+                'released_at' => '2026-11-11',
+                'description' => 'Band Two lanzó Cursor Two el 11 de noviembre de 2026 con nuevo sonido.',
+                'description_en' => null,
+            ]);
+
+            $mockAi = Mockery::mock(AiParserManager::class);
+            $mockAi->shouldReceive('hasAnyProvider')->times(4)->andReturn(true);
+            $mockAi->shouldReceive('generateStructured')
+                ->times(4)
+                ->andReturn(
+                    ['review_en' => 'Band One published Cursor One on November 10, 2026 in an official edition.'],
+                    ['review_en' => 'Band Two released Cursor Two on November 11, 2026 with a new sound.'],
+                    ['review_en' => 'Band One published Cursor One on November 10, 2026 in an official edition.'],
+                    ['review_en' => 'Band Two released Cursor Two on November 11, 2026 with a new sound.']
+                );
+            $this->app->instance(AiParserManager::class, $mockAi);
+
+            // 1. Vista previa avanza solo el cursor de dry-run, dejando apply_last_id en 0 y BD intacta
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--dry-run' => true,
+                '--limit' => 2,
+                '--resume-file' => $resumeFile,
+            ])->assertExitCode(0);
+
+            $this->assertNull($first->fresh()->description_en);
+            $this->assertNull($second->fresh()->description_en);
+            $stateAfterDry = json_decode((string) file_get_contents($resumeFile), true);
+            $this->assertSame($second->id, $stateAfterDry['dry_run_last_id']);
+            $this->assertSame(0, $stateAfterDry['apply_last_id']);
+
+            // 2. --apply usando el mismo --resume-file NO se salta las fichas vistas en dry-run
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--limit' => 2,
+                '--resume-file' => $resumeFile,
+            ])->assertExitCode(0);
+
+            $this->assertNotNull($first->fresh()->description_en);
+            $this->assertNotNull($second->fresh()->description_en);
+            $stateAfterApply = json_decode((string) file_get_contents($resumeFile), true);
+            $this->assertSame($second->id, $stateAfterApply['apply_last_id']);
+
+            // 3. Archivo plano legado de dry-run es rechazado por --apply
+            file_put_contents($legacyFile, json_encode(['mode' => 'dry-run', 'last_id' => 999]));
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--resume-file' => $legacyFile,
+            ])->assertExitCode(1);
+        } finally {
+            @unlink($resumeFile);
+            @unlink($legacyFile);
+            @rmdir($tmpDir);
+        }
+    }
+
+    public function test_resume_cursor_rejects_incompatible_only_mode_or_scope_changes(): void
+    {
+        Http::fake();
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'srr-scope-' . uniqid();
+        mkdir($tmpDir, 0777, true);
+        $resumeFile = $tmpDir . DIRECTORY_SEPARATOR . 'resume.json';
+
+        try {
+            $trans = $this->createRelease([
+                'slug' => 'scope-translate',
+                'title' => 'Scope Translate',
+                'artist_name' => 'Band Scope',
+                'released_at' => '2026-11-12',
+                'description' => 'Band Scope lanzó Scope Translate el 12 de noviembre de 2026 como sencillo.',
+                'description_en' => null,
+            ]);
+            $gen = $this->createRelease([
+                'slug' => 'scope-generate',
+                'title' => 'Scope Generate',
+                'artist_name' => 'Band Gen',
+                'released_at' => '2026-11-13',
+                'description' => null,
+                'description_en' => null,
+                'proposal_summary' => 'Band Gen unleashes Scope Generate on November 13, 2026 with raw guitars.',
+            ]);
+
+            $mockAi = Mockery::mock(AiParserManager::class);
+            $mockAi->shouldReceive('hasAnyProvider')->once()->andReturn(true);
+            $mockAi->shouldReceive('generateStructured')->once()->andReturn([
+                'review_en' => 'Band Scope released Scope Translate on November 12, 2026 as a single.',
+            ]);
+            $this->app->instance(AiParserManager::class, $mockAi);
+
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--only-mode' => 'translate',
+                '--limit' => 1,
+                '--resume-file' => $resumeFile,
+            ])->assertExitCode(0);
+
+            $this->assertNotNull($trans->fresh()->description_en);
+
+            // Cambiar de only-mode=translate a generate reutilizando el mismo archivo debe fallar y no omitir gen
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--only-mode' => 'generate',
+                '--limit' => 1,
+                '--resume-file' => $resumeFile,
+            ])->assertExitCode(1);
+
+            // Cambiar filtro slug sobre el mismo cursor también debe fallar
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--only-mode' => 'translate',
+                '--slug' => 'otro-slug',
+                '--resume-file' => $resumeFile,
+            ])->assertExitCode(1);
+
+            $this->assertNull($gen->fresh()->description);
+        } finally {
+            @unlink($resumeFile);
+            @rmdir($tmpDir);
+        }
+    }
+
+    public function test_apply_batch_applies_exported_json_with_zero_ai_calls_and_rejects_identity_or_source_mutations(): void
+    {
+        Http::fake();
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'srr-applyb-' . uniqid();
+        mkdir($tmpDir, 0777, true);
+        $batchFile = $tmpDir . DIRECTORY_SEPARATOR . 'batch.json';
+        $tamperedFile = $tmpDir . DIRECTORY_SEPARATOR . 'tampered.json';
+        $logFile = $tmpDir . DIRECTORY_SEPARATOR . 'apply_batch.jsonl';
+
+        try {
+            $first = $this->createRelease([
+                'slug' => 'apply-batch-uno',
+                'title' => 'First Approved',
+                'artist_name' => 'Band A',
+                'released_at' => '2026-11-15',
+                'description' => 'Band A estrenó First Approved el 15 de noviembre de 2026 en plataformas.',
+                'description_en' => null,
+            ]);
+            $second = $this->createRelease([
+                'slug' => 'apply-batch-dos',
+                'title' => 'Second Mutated',
+                'artist_name' => 'Band B',
+                'released_at' => '2026-11-16',
+                'description' => 'Band B estrenó Second Mutated el 16 de noviembre de 2026 con guitarras claras.',
+                'description_en' => null,
+            ]);
+
+            $mockAiGen = Mockery::mock(AiParserManager::class);
+            $mockAiGen->shouldReceive('hasAnyProvider')->times(2)->andReturn(true);
+            $mockAiGen->shouldReceive('generateStructured')->times(2)->andReturnUsing(
+                static function (string $prompt): array {
+                    if (str_contains($prompt, 'First Approved')) {
+                        return ['review_en' => 'Band A premiered First Approved on November 15, 2026 on streaming platforms.'];
+                    }
+
+                    return ['review_en' => 'Band B premiered Second Mutated on November 16, 2026 with crisp guitars.'];
+                }
+            );
+            $this->app->instance(AiParserManager::class, $mockAiGen);
+
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--dry-run' => true,
+                '--limit' => 2,
+                '--export-batch' => $batchFile,
+            ])->assertExitCode(0);
+
+            $exported = json_decode((string) file_get_contents($batchFile), true);
+            $this->assertCount(2, $exported['ready_updates']);
+            $this->assertArrayHasKey('original_snapshot', $exported['ready_updates'][0]);
+
+            // Modificar texto original de $second tras exportar => debe rechazarse sin sobrescribir
+            NewRelease::withoutEvents(static function () use ($second): void {
+                $second->forceFill(['description' => 'Band B cambió su reseña original el 16 de noviembre de 2026 tras exportar el lote.'])->save();
+            });
+
+            // Reemplazar IA por mock estricto: --apply-batch no puede llamar a la IA
+            $mockAiNever = Mockery::mock(AiParserManager::class);
+            $mockAiNever->shouldNotReceive('generateStructured');
+            $mockAiNever->shouldNotReceive('hasAnyProvider');
+            $this->app->instance(AiParserManager::class, $mockAiNever);
+
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply-batch' => $batchFile,
+                '--log-file' => $logFile,
+            ])->assertExitCode(0);
+
+            $this->assertSame(
+                'Band A premiered First Approved on November 15, 2026 on streaming platforms.',
+                $first->fresh()->description_en
+            );
+            $this->assertNull($second->fresh()->description_en);
+
+            // Segunda ejecución es idempotente: omite $first como ya completa sin reescribir
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply-batch' => $batchFile,
+            ])->assertExitCode(0);
+
+            // Lote con identidad manipulada para $first => rechazado sin guardar
+            $tampered = $exported;
+            foreach ($tampered['ready_updates'] as &$entry) {
+                if (($entry['slug'] ?? '') === 'apply-batch-uno') {
+                    $entry['slug'] = 'slug-manipulado';
+                }
+            }
+            unset($entry);
+            file_put_contents($tamperedFile, json_encode($tampered));
+            $first->refresh();
+            NewRelease::withoutEvents(static function () use ($first): void {
+                $first->forceFill(['description_en' => null])->save();
+            });
+
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply-batch' => $tamperedFile,
+            ])->assertExitCode(0);
+
+            $this->assertNull($first->fresh()->description_en);
+        } finally {
+            @unlink($batchFile);
+            @unlink($tamperedFile);
+            @unlink($logFile);
+            @rmdir($tmpDir);
+        }
+    }
+
+    public function test_global_daily_ai_limit_stops_backfill_and_generator_without_losing_cursor_and_audit_includes_non_public_and_trashed(): void
+    {
+        Http::fake();
+        $tmpDir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'srr-limit-audit-' . uniqid();
+        mkdir($tmpDir, 0777, true);
+        $resumeFile = $tmpDir . DIRECTORY_SEPARATOR . 'resume.json';
+        $auditFile = $tmpDir . DIRECTORY_SEPARATOR . 'full_audit.json';
+
+        try {
+            ThemeSetting::clearCache();
+            ThemeSetting::set('ai_daily_max_calls', 2);
+            DB::table('ai_usage_daily')->insert([
+                'date' => now()->toDateString(),
+                'provider' => 'total',
+                'calls' => 2,
+                'filtered_emails' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            $publicPending = $this->createRelease([
+                'slug' => 'public-rate-limited',
+                'title' => 'Public Track',
+                'artist_name' => 'Public Band',
+                'released_at' => '2026-11-18',
+                'description' => 'Public Band lanzó Public Track el 18 de noviembre de 2026.',
+                'description_en' => null,
+            ]);
+
+            // Ficha pendiente no pública, ficha oculta del feed y ficha eliminada (papelera)
+            $pendingDraft = $this->createRelease([
+                'slug' => 'non-public-pending',
+                'title' => 'Draft Track',
+                'artist_name' => 'Draft Band',
+                'released_at' => '2026-11-19',
+                'is_active' => false,
+                'review_status' => NewRelease::REVIEW_PENDING,
+                'security_status' => 'needs_review',
+            ]);
+            $hiddenFeed = $this->createRelease([
+                'slug' => 'non-public-hidden',
+                'title' => 'Hidden Track',
+                'artist_name' => 'Hidden Band',
+                'released_at' => '2026-11-19',
+                'show_in_feed' => false,
+            ]);
+            $trashed = $this->createRelease([
+                'slug' => 'deleted-trash-track',
+                'title' => 'Deleted Track',
+                'artist_name' => 'Trash Band',
+                'released_at' => '2026-11-19',
+            ]);
+            $trashed->delete();
+
+            // El generador respeta el tope diario global sin llamar a la IA
+            $mockAi = Mockery::mock(AiParserManager::class);
+            $mockAi->shouldReceive('hasAnyProvider')->andReturn(true);
+            $mockAi->shouldNotReceive('generateStructured');
+            $this->app->instance(AiParserManager::class, $mockAi);
+
+            $genRes = app(ReleaseBilingualReviewGenerator::class)->translateMissingLanguageForRelease($publicPending, 'en');
+            $this->assertSame('rate_limited', $genRes['status']);
+            $this->assertFalse($genRes['used_ai']);
+
+            // El backfill se detiene por límite global diario sin avanzar cursor ni tocar BD
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--apply' => true,
+                '--limit' => 5,
+                '--resume-file' => $resumeFile,
+            ])->assertExitCode(0);
+
+            $this->assertNull($publicPending->fresh()->description_en);
+            $resumeState = json_decode((string) file_get_contents($resumeFile), true);
+            $this->assertSame(0, $resumeState['apply_last_id']);
+            $this->assertSame('global_daily_ai_limit', $resumeState['cursors']['apply']['stopped_by']);
+
+            // Auditoría con --include-all incluye públicas, no públicas y eliminadas sin publicarlas ni restaurarlas
+            $this->artisan('releases:backfill-bilingual-reviews', [
+                '--audit' => true,
+                '--include-all' => true,
+                '--export-batch' => $auditFile,
+            ])->assertExitCode(0);
+
+            $audit = json_decode((string) file_get_contents($auditFile), true);
+            $this->assertSame(4, $audit['summary']['total']);
+            $this->assertSame(1, $audit['summary']['public_catalog']);
+            $this->assertSame(3, $audit['summary']['non_public_or_deleted']);
+            $this->assertSame(1, $audit['non_public_breakdown']['pending_review'] ?? 0);
+            $this->assertSame(1, $audit['non_public_breakdown']['hidden_from_feed'] ?? 0);
+            $this->assertSame(1, $audit['non_public_breakdown']['trashed'] ?? 0);
+
+            $this->assertNull(NewRelease::find($trashed->id));
+            $this->assertTrue(NewRelease::withTrashed()->find($trashed->id)->trashed());
+            $this->assertFalse($pendingDraft->fresh()->is_active);
+            $this->assertFalse($hiddenFeed->fresh()->show_in_feed);
+        } finally {
+            @unlink($resumeFile);
+            @unlink($auditFile);
+            @rmdir($tmpDir);
+        }
     }
 }
