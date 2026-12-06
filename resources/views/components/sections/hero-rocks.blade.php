@@ -690,6 +690,7 @@
                                 @php
                                     $tilt = (float) ($card['tilt'] ?? 0);
                                     $isVideo = ($slide['group'] ?? '') === 'videos';
+                                    $isReleaseCard = (($slide['group'] ?? '') === 'releases') || (($card['media_fit'] ?? 'cover') === 'contain');
                                     $aspectClass = $isVideo ? 'aspect-video' : 'aspect-[4/3]';
                                 @endphp
                                 <a
@@ -709,7 +710,7 @@
                                             loading="lazy"
                                             decoding="async"
                                             onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied = '1'; this.src = '{{ asset('assets/lucille/logo.png') }}'; }"
-                                            class="h-full w-full object-cover"
+                                            class="h-full w-full {{ $isReleaseCard ? 'object-contain object-center p-1.5 bg-[#0e0e11]' : 'object-cover' }}"
                                             style="object-position: {{ $card['object_position'] ?? '50% 12%' }};"
                                         >
                                         <span class="absolute top-2.5 left-2.5 z-10 bg-[#c32720] px-2 py-0.5 text-[10px] font-bold uppercase tracking-widest text-white shadow">

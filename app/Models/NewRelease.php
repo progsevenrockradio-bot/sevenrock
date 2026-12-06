@@ -6,6 +6,8 @@ namespace App\Models;
 
 use App\Models\Concerns\Auditable;
 use App\Support\PublicMediaUrl;
+use App\Support\ReleasePublicContentPolicy;
+use App\Support\YouTubeUrl;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -246,6 +248,43 @@ class NewRelease extends Model
         return trim(str_replace(['\\r\\n', '\\r', '\\n', "\r\n", "\r"], "\n", (string) ($this->description_en ?? '')));
     }
 
+    public function publicReviewEs(): string
+    {
+        return ReleasePublicContentPolicy::sanitizePublicReview($this->description);
+    }
+
+    public function publicReviewEn(): string
+    {
+        return ReleasePublicContentPolicy::sanitizePublicReview($this->description_en);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function publicAvailableReviewLanguages(): array
+    {
+        $languages = [];
+        if ($this->publicReviewEs() !== '') {
+            $languages[] = 'es';
+        }
+        if ($this->publicReviewEn() !== '') {
+            $languages[] = 'en';
+        }
+
+        return $languages;
+    }
+
+    public function publicExcerpt(?string $lang = null, int $limit = 150): string
+    {
+        $raw = match ($lang) {
+            'en' => $this->description_en,
+            'es' => $this->description,
+            default => trim((string) $this->description) !== '' ? $this->description : $this->description_en,
+        };
+
+        return ReleasePublicContentPolicy::excerpt($raw, $limit);
+    }
+
     /**
      * @return array<int, string>
      */
@@ -286,17 +325,27 @@ class NewRelease extends Model
 
     public function getSpotifyPublicUrlAttribute(): ?string
     {
-        return self::safeExternalUrl($this->spotify_url);
+        return ReleasePublicContentPolicy::filterSpotifyPublicUrl($this->spotify_url);
     }
 
     public function getYoutubePublicUrlAttribute(): ?string
     {
-        return self::safeExternalUrl($this->youtube_url);
+        return ReleasePublicContentPolicy::filterYoutubePublicUrl($this->youtube_url);
+    }
+
+    public function getFacebookPublicUrlAttribute(): ?string
+    {
+        return ReleasePublicContentPolicy::filterFacebookPublicUrl($this->facebook_url);
+    }
+
+    public function getInstagramPublicUrlAttribute(): ?string
+    {
+        return ReleasePublicContentPolicy::filterInstagramPublicUrl($this->instagram_url);
     }
 
     public function getOfficialPublicUrlAttribute(): ?string
     {
-        return self::safeExternalUrl($this->official_url);
+        return ReleasePublicContentPolicy::filterOfficialPublicUrl($this->official_url);
     }
 
     /**
@@ -670,15 +719,57 @@ class NewRelease extends Model
         return $this->belongsTo(RadioArtist::class, 'radio_artist_id');
     }
 
-    public function getCoverImageUrlAttribute(): string
+    public function hasValidCoverImage(): bool
     {
-        if ($this->cover_image) {
+        $raw = trim((string) ($this->cover_image ?? ''));
+        if ($raw === '' || str_starts_with(strtolower($raw), 'data:') || str_contains(strtolower($raw), 'placeholder')) {
+            return false;
+        }
+
+        return filled(PublicMediaUrl::normalizePublicUrl($raw));
+    }
+
+    public function youtubeVideoId(): ?string
+    {
+        $url = $this->youtube_public_url;
+        if ($url === null) {
+            return null;
+        }
+
+        return YouTubeUrl::videoId($url);
+    }
+
+    public function youtubeThumbnailUrl(): ?string
+    {
+        $videoId = $this->youtubeVideoId();
+        if ($videoId === null) {
+            return null;
+        }
+
+        return "https://i.ytimg.com/vi/{$videoId}/hqdefault.jpg";
+    }
+
+    public function publicCardImageUrl(): ?string
+    {
+        if ($this->hasValidCoverImage()) {
             return PublicMediaUrl::normalizePublicUrl($this->cover_image);
         }
 
-        // Diseño neutro y sobrio para lanzamientos sin portada (evita las barras del tema)
-        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800"><rect width="100%" height="100%" fill="#101012"/><text x="50%" y="50%" font-family="system-ui, sans-serif" font-size="24" fill="#444" text-anchor="middle" dominant-baseline="middle">AUDIO</text></svg>';
-        return 'data:image/svg+xml;base64,' . base64_encode($svg);
+        return $this->youtubeThumbnailUrl();
+    }
+
+    public function publicOgImageUrl(): ?string
+    {
+        return $this->publicCardImageUrl();
+    }
+
+    public function getCoverImageUrlAttribute(): string
+    {
+        if ($this->hasValidCoverImage()) {
+            return PublicMediaUrl::normalizePublicUrl($this->cover_image);
+        }
+
+        return $this->youtubeThumbnailUrl() ?? '';
     }
 
     public function getAudioUrlAttribute(): string
@@ -688,20 +779,12 @@ class NewRelease extends Model
 
     public function getYoutubeEmbedUrlAttribute(): string
     {
-        $url = trim((string) $this->youtube_url);
-        if ($url === '') {
+        $videoId = $this->youtubeVideoId();
+        if ($videoId === null) {
             return '';
         }
 
-        if (str_contains($url, 'youtube.com/embed/')) {
-            return $url;
-        }
-
-        if (preg_match('~(?:v=|youtu\.be/)([A-Za-z0-9_-]{6,})~', $url, $matches)) {
-            return 'https://www.youtube.com/embed/' . $matches[1] . '?autoplay=0&enablejsapi=1&wmode=transparent&rel=0&showinfo=0';
-        }
-
-        return '';
+        return 'https://www.youtube.com/embed/' . $videoId . '?autoplay=0&enablejsapi=1&wmode=transparent&rel=0&showinfo=0';
     }
 
     public function isFromEmailPipeline(): bool

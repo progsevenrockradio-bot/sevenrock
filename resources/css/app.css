@@ -1722,6 +1722,30 @@
         object-position: center top;
     }
 
+    .release-single-cover-stage {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background-color: #0d0d10;
+        padding: 0.75rem;
+        border: 1px solid #2b2b2b;
+    }
+
+    .release-single-cover-img {
+        display: block;
+        width: 100%;
+        height: auto;
+        max-height: 540px;
+        object-fit: contain;
+        object-position: center;
+    }
+
+    .release-card-media-img {
+        object-fit: contain;
+        object-position: center;
+        background-color: #0e0e11;
+    }
+
     .lucille-lightbox-overlay {
         position: fixed;
         inset: 0;

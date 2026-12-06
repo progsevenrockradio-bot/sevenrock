@@ -587,9 +587,18 @@ class NewReleaseController extends Controller
 
             if (! $bilingualReport['valid']) {
                 $reason = implode('; ', $bilingualReport['issues']);
-                throw ValidationException::withMessages([
+                $messages = [
                     'description_en' => "Publicación bloqueada: se requieren reseñas válidas en español e inglés ({$reason}).",
-                ]);
+                ];
+
+                $esViolations = \App\Support\ReleasePublicContentPolicy::detectPublicPolicyViolations($description);
+                if ($esViolations !== [] || mb_strlen(\App\Support\ReleasePublicContentPolicy::sanitizePublicReview($description)) < 45) {
+                    $messages['description'] = 'Política pública en español: ' . ($esViolations !== []
+                        ? implode(' ', $esViolations)
+                        : 'La reseña en español queda vacía o insuficiente tras aplicar la política de contenido público.');
+                }
+
+                throw ValidationException::withMessages($messages);
             }
         }
     }

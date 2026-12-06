@@ -62,11 +62,10 @@
                             <div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 items-stretch">
                                 @foreach($section['items'] as $release)
                                     @php
-                                        $releaseRevealText = \App\Models\Post::sanitizeExcerpt($release->description, null, 240);
-                                        $cleanExcerptText = \App\Models\Post::sanitizeExcerpt($release->description, null, 150);
-                                        $hasCover = filled($release->cover_image);
-                                        $coverUrl = $hasCover ? \App\Support\PublicMediaUrl::normalizePublicUrl($release->cover_image) : null;
-                                        $hasReleaseReveal = (bool) ($hasCover && $coverUrl && $releaseRevealText !== '');
+                                        $releaseRevealText = $release->publicExcerpt(null, 240);
+                                        $cleanExcerptText = $release->publicExcerpt(null, 150);
+                                        $coverUrl = $release->publicCardImageUrl();
+                                        $hasReleaseReveal = (bool) ($coverUrl && $releaseRevealText !== '');
                                         $isFutureMusicalRelease = $release->isUpcomingRelease();
                                         $releaseDateLabel = $release->formattedReleaseDate();
                                         $publishedDateLabel = $release->formattedPublishedDate();
@@ -78,13 +77,13 @@
                                         <div class="min-w-0">
                                             <!-- Portada -->
                                             <div class="sevenrock-card-motion-frame relative aspect-square overflow-hidden border border-[#2b2b2b] bg-[#111] rounded-[8px]">
-                                                @if ($hasCover && $coverUrl)
+                                                @if ($coverUrl)
                                                     <div class="sevenrock-card-motion-reveal" aria-hidden="true">
                                                         <span class="sevenrock-card-motion-reveal-label">{{ $release->artist_name }}</span>
                                                         <p class="sevenrock-card-motion-reveal-text">{{ $releaseRevealText !== '' ? $releaseRevealText : ($release->title . ' — Nuevo lanzamiento en Seven Rock Radio.') }}</p>
                                                     </div>
                                                     <a href="{{ route('new-releases.single', $release->slug) }}" class="relative z-[2] block h-full w-full" aria-label="Ver detalles de {{ $release->title }} de {{ $release->artist_name }}">
-                                                        <img src="{{ $coverUrl }}" alt="{{ $release->title }} — {{ $release->artist_name }}" class="sevenrock-card-motion-media h-full w-full object-cover" loading="lazy" decoding="async"
+                                                        <img src="{{ $coverUrl }}" alt="{{ $release->title }} — {{ $release->artist_name }}" class="sevenrock-card-motion-media release-card-media-img h-full w-full object-contain object-center p-2" loading="lazy" decoding="async"
                                                              onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden'); this.nextElementSibling.classList.add('flex');">
                                                         <div class="hidden h-full w-full flex-col items-center justify-center p-4 bg-[#121215] text-center">
                                                             <span class="text-[9px] font-semibold uppercase tracking-[.22em] text-amber-400">Imagen no disponible</span>

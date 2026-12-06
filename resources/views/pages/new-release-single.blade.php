@@ -10,17 +10,21 @@
     $spotifyUrl = $newRelease->spotify_public_url;
     $youtubeUrl = $newRelease->youtube_public_url;
     $officialUrl = $newRelease->official_public_url;
-    $reviewEs = $newRelease->cleanReviewEs();
-    $reviewEn = $newRelease->cleanReviewEn();
+    $reviewEs = $newRelease->publicReviewEs();
+    $reviewEn = $newRelease->publicReviewEn();
     $hasEs = $reviewEs !== '';
     $hasEn = $reviewEn !== '';
     $isBilingualReview = $hasEs && $hasEn;
+    $hasValidCover = $newRelease->hasValidCoverImage();
+    $coverUrl = $hasValidCover ? \App\Support\PublicMediaUrl::normalizePublicUrl($newRelease->cover_image) : null;
+    $youtubeEmbedUrl = $newRelease->youtube_embed_url;
+    $metaDescription = $newRelease->publicExcerpt(null, 150) ?: 'Nuevo lanzamiento en Seven Rock Radio';
 @endphp
 
 <x-layouts.site 
     title="Seven Rock Radio - {{ $newRelease->title }} de {{ $newRelease->artist_name }}"
-    :og-image="$newRelease->cover_image_url"
-    :description="\Illuminate\Support\Str::limit(strip_tags(($reviewEs !== '' ? $reviewEs : ($reviewEn !== '' ? $reviewEn : 'Nuevo lanzamiento en Seven Rock Radio'))), 150)"
+    :og-image="$newRelease->publicOgImageUrl()"
+    :description="$metaDescription"
 >
     <section class="lucille-event-single-shell">
         <div class="mx-auto max-w-[1200px] px-6 pt-6">
@@ -227,28 +231,47 @@
                     </div>
                 </div>
 
-                <!-- Columna Derecha: Portada e incrustación de video -->
+                <!-- Columna Derecha: Portada completa sin recorte y/o video único -->
                 <div class="space-y-4 lg:-mt-4">
-                    <!-- Portada -->
-                    <div class="border border-[#2b2b2b] bg-black/40 p-2">
-                        <img
-                            src="{{ $newRelease->cover_image_url }}"
-                            alt="{{ $newRelease->title }} — {{ $newRelease->artist_name }}"
-                            class="event-single-poster h-auto w-full object-cover border border-[#2b2b2b]"
-                            loading="lazy">
-                    </div>
+                    @if($hasValidCover && $coverUrl)
+                        <div class="border border-[#2b2b2b] bg-black/40 p-2">
+                            <div class="release-single-cover-stage">
+                                <img
+                                    src="{{ $coverUrl }}"
+                                    alt="{{ $newRelease->title }} — {{ $newRelease->artist_name }}"
+                                    class="release-single-cover-img"
+                                    loading="lazy">
+                            </div>
+                        </div>
 
-                    <!-- Video YouTube Incrustado -->
-                    @if(filled($newRelease->youtube_embed_url))
+                        @if(filled($youtubeEmbedUrl))
+                            <div class="border border-[#2b2b2b] bg-[rgba(16,16,18,.7)] p-2">
+                                <div class="relative aspect-video overflow-hidden border border-[#2b2b2b] bg-[#111]">
+                                    <iframe
+                                        src="{{ $youtubeEmbedUrl }}"
+                                        title="{{ $newRelease->title }}"
+                                        class="absolute inset-0 h-full w-full"
+                                        allowfullscreen
+                                    ></iframe>
+                                </div>
+                            </div>
+                        @endif
+                    @elseif(filled($youtubeEmbedUrl))
                         <div class="border border-[#2b2b2b] bg-[rgba(16,16,18,.7)] p-2">
                             <div class="relative aspect-video overflow-hidden border border-[#2b2b2b] bg-[#111]">
                                 <iframe
-                                    src="{{ $newRelease->youtube_embed_url }}"
+                                    src="{{ $youtubeEmbedUrl }}"
                                     title="{{ $newRelease->title }}"
                                     class="absolute inset-0 h-full w-full"
                                     allowfullscreen
                                 ></iframe>
                             </div>
+                        </div>
+                    @else
+                        <div class="border border-[#2b2b2b] bg-[radial-gradient(circle_at_center,rgba(195,39,32,0.12),rgba(16,16,18,0.98))] px-6 py-10 text-center">
+                            <span class="text-[10px] font-semibold uppercase tracking-[.24em] text-gray-400">Sin portada registrada</span>
+                            <p class="mt-2 font-display text-lg uppercase tracking-[.12em] text-[#dcdcdc] break-words">{{ $newRelease->title }}</p>
+                            <p class="mt-1 text-xs uppercase tracking-[.2em] text-[#c32720]">{{ $newRelease->artist_name }}</p>
                         </div>
                     @endif
                 </div>

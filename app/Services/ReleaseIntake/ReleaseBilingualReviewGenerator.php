@@ -8,6 +8,7 @@ use App\Models\NewRelease;
 use App\Services\AiParserManager;
 use App\Services\AiUsageTracker;
 use App\Services\EmailSafetyValidator;
+use App\Support\ReleasePublicContentPolicy;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -270,8 +271,42 @@ class ReleaseBilingualReviewGenerator
             ];
         }
 
-        $reviewEs = $this->normalizeGeneratedText((string) ($aiResult['review_es'] ?? ''));
-        $reviewEn = $this->normalizeGeneratedText((string) ($aiResult['review_en'] ?? ''));
+        $rawEs = $this->normalizeGeneratedText((string) ($aiResult['review_es'] ?? ''));
+        $rawEn = $this->normalizeGeneratedText((string) ($aiResult['review_en'] ?? ''));
+        $reviewEs = ReleasePublicContentPolicy::sanitizePublicReview($rawEs);
+        $reviewEn = ReleasePublicContentPolicy::sanitizePublicReview($rawEn);
+
+        $missingLangs = [];
+        $shrunkByPolicy = false;
+        if (mb_strlen($reviewEs) < self::MIN_REVIEW_LENGTH) {
+            $missingLangs[] = 'español';
+            if (mb_strlen($rawEs) >= self::MIN_REVIEW_LENGTH) {
+                $shrunkByPolicy = true;
+            }
+        }
+        if (mb_strlen($reviewEn) < self::MIN_REVIEW_LENGTH) {
+            $missingLangs[] = 'inglés';
+            if (mb_strlen($rawEn) >= self::MIN_REVIEW_LENGTH) {
+                $shrunkByPolicy = true;
+            }
+        }
+
+        if ($missingLangs !== []) {
+            $langLabel = implode(' e ', $missingLangs);
+            $reason = $shrunkByPolicy
+                ? "La reseña en {$langLabel} quedó vacía o insuficiente tras aplicar la política de contenido público."
+                : "Falta una reseña editorial válida en {$langLabel}.";
+
+            return [
+                'status' => 'failed',
+                'review_es' => $reviewEs !== '' ? $reviewEs : null,
+                'review_en' => $reviewEn !== '' ? $reviewEn : null,
+                'content_hash' => $contentHash,
+                'used_ai' => true,
+                'issues' => [$reason],
+                'reason' => $reason,
+            ];
+        }
 
         $validation = $this->validateBilingualReviews($release, $reviewEs, $reviewEn, $sanitizedSource);
         if (! $validation['valid']) {
@@ -438,7 +473,24 @@ class ReleaseBilingualReviewGenerator
             ];
         }
 
-        $translatedText = $this->normalizeGeneratedText((string) ($aiResult[$fieldKey] ?? ''));
+        $translatedText = ReleasePublicContentPolicy::sanitizePublicReview(
+            $this->normalizeGeneratedText((string) ($aiResult[$fieldKey] ?? ''))
+        );
+        if (mb_strlen($translatedText) < self::MIN_REVIEW_LENGTH) {
+            $langLabel = $targetLang === 'en' ? 'inglés' : 'español';
+            $reason = "La reseña traducida en {$langLabel} quedó vacía o insuficiente tras aplicar la política de contenido público.";
+
+            return [
+                'status' => 'failed',
+                'review_es' => $targetLang === 'es' ? null : ($preservedEs !== '' ? $preservedEs : null),
+                'review_en' => $targetLang === 'en' ? null : ($preservedEn !== '' ? $preservedEn : null),
+                'content_hash' => $contentHash,
+                'used_ai' => true,
+                'issues' => [$reason],
+                'reason' => $reason,
+            ];
+        }
+
         $finalEs = $targetLang === 'en' ? $preservedEs : $translatedText;
         $finalEn = $targetLang === 'en' ? $translatedText : $preservedEn;
 
@@ -497,6 +549,14 @@ class ReleaseBilingualReviewGenerator
         ]);
         if (! ($safety['is_safe'] ?? false)) {
             $issues[] = "Seguridad editorial en {$langLabel}: " . implode(', ', (array) ($safety['violations'] ?? []));
+        }
+
+        foreach (ReleasePublicContentPolicy::detectPublicPolicyViolations($text) as $policyIssue) {
+            $issues[] = "Política pública en {$langLabel}: {$policyIssue}";
+        }
+
+        if (mb_strlen(ReleasePublicContentPolicy::sanitizePublicReview($text)) < self::MIN_REVIEW_LENGTH) {
+            $issues[] = "La reseña en {$langLabel} queda vacía o insuficiente tras aplicar la política de contenido público.";
         }
 
         return $issues;
@@ -641,7 +701,7 @@ Traduce con fidelidad absoluta la siguiente reseña editorial de Seven Rock Radi
 REGLAS ESTRICTAS:
 - Traduce ÚNICAMENTE el contenido de la reseña conservada en {$sourceLabel} que aparece abajo.
 - Mantén exactamente los mismos hechos, fechas, artista, título, matices y tono editorial de Seven Rock Radio.
-- Prohibido añadir datos externos, biografías, créditos, enlaces, saludos ni suprimir hechos presentes en el texto original.
+- Prohibido añadir datos externos, biografías, créditos, enlaces (Dropbox/Drive/WeTransfer/Bandcamp/YouTube/Spotify), correos de contacto, listados de redes ni instrucciones de descarga o escucha ("escucha el álbum completo en YouTube", etc.).
 
 DATOS VERIFICADOS DE IDENTIDAD:
 - {$factsBlock}
@@ -691,7 +751,7 @@ REGLAS ESTRICTAS:
 - Usa ÚNICAMENTE los hechos verificados y el material limpio incluido abajo.
 - Mantén idénticos artista, título, fechas y detalles en `review_es` y `review_en`.
 - Prohibido inventar biografías, miembros de la banda, créditos de producción, reseñas/opiniones ni fechas no confirmadas.
-- Prohibido incluir saludos ("Hola", "Hello", "Dear editor"), instrucciones de prensa ("FOR IMMEDIATE RELEASE", "unsubscribe", "promo only"), URLs sueltas o texto promocional sin editar.
+- Prohibido incluir saludos ("Hola", "Hello", "Dear editor"), instrucciones de prensa ("FOR IMMEDIATE RELEASE", "unsubscribe", "promo only"), enlaces privados (Dropbox, Drive, WeTransfer, carpetas MP3/ZIP, press kits), menciones o enlaces a Bandcamp, listados de redes, correos de contacto, URLs sueltas ni frases tipo "escucha el álbum completo en YouTube".
 - Adapta la extensión al material disponible (entre 1 y 3 párrafos breves y claros).
 
 DATOS VERIFICADOS:

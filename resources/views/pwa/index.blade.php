@@ -184,18 +184,19 @@
 
         <div class="scroll-snap-x">
             @foreach($newReleases as $release)
+            @php($pwaCover = $release->publicCardImageUrl())
             <div class="w-40 cursor-pointer group"
                  @click="playSong({{ json_encode([
                      'src'    => $release->audio_path ?? '',
                      'title'  => $release->title,
                      'artist' => $release->artist_name,
-                     'cover'  => $release->cover_image ? asset($release->cover_image) : asset('assets/lucille/album3.jpg'),
+                     'cover'  => $pwaCover ?: asset('assets/lucille/album3.jpg'),
                  ]) }})">
-                <div class="relative aspect-square rounded-xl overflow-hidden bg-[#1e1e1e] mb-2">
-                    @if($release->cover_image)
-                        <img src="{{ asset($release->cover_image) }}"
+                <div class="relative aspect-square rounded-xl overflow-hidden bg-[#0e0e11] mb-2">
+                    @if($pwaCover)
+                        <img src="{{ $pwaCover }}"
                              alt="{{ $release->title }}"
-                             class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                             class="w-full h-full object-contain object-center p-1 group-hover:scale-105 transition-transform duration-300"
                              loading="lazy">
                     @else
                         <div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-red-900/30 to-gray-900">

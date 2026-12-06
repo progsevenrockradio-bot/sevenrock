@@ -123,20 +123,21 @@
 
         <div class="space-y-2 px-4">
             @foreach($newReleases as $release)
+            @php($pwaCover = $release->publicCardImageUrl())
             <div class="pwa-card flex items-center gap-3 p-3 cursor-pointer group"
                  @click="playSong({{ Js::from([
                      'src'    => $release->audio_path ?? '',
                      'title'  => $release->title,
                      'artist' => $release->artist_name,
-                     'cover'  => $release->cover_image ? asset($release->cover_image) : asset('assets/lucille/album3.jpg'),
+                     'cover'  => $pwaCover ?: asset('assets/lucille/album3.jpg'),
                  ]) }})">
 
                 {{-- Carátula --}}
-                <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-[#1e1e1e] shrink-0">
-                    @if($release->cover_image)
-                        <img src="{{ asset($release->cover_image) }}"
+                <div class="relative w-14 h-14 rounded-xl overflow-hidden bg-[#0e0e11] shrink-0">
+                    @if($pwaCover)
+                        <img src="{{ $pwaCover }}"
                              alt="{{ $release->title }}"
-                             class="w-full h-full object-cover"
+                             class="w-full h-full object-contain object-center p-0.5"
                              loading="lazy">
                     @else
                         <div class="w-full h-full flex items-center justify-center bg-gradient-to-br from-red-900/20 to-gray-900">

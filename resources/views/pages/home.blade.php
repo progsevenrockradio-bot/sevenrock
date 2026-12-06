@@ -511,11 +511,10 @@
                     @foreach($newReleases as $release)
                         @php
                             $releaseUrl = route('new-releases.single', $release->slug);
-                            $cleanRelDesc = \App\Models\Post::sanitizeExcerpt($release->description, null, 150);
-                            $extendedRelDesc = \App\Models\Post::sanitizeExcerpt($release->description, null, 240);
-                            $hasCover = filled($release->cover_image);
-                            $coverUrl = $hasCover ? \App\Support\PublicMediaUrl::normalizePublicUrl($release->cover_image) : null;
-                            $hasReleaseReveal = (bool) ($hasCover && $coverUrl && ($extendedRelDesc !== '' || $cleanRelDesc !== ''));
+                            $cleanRelDesc = $release->publicExcerpt(null, 150);
+                            $extendedRelDesc = $release->publicExcerpt(null, 240);
+                            $coverUrl = $release->publicCardImageUrl();
+                            $hasReleaseReveal = (bool) ($coverUrl && ($extendedRelDesc !== '' || $cleanRelDesc !== ''));
                             $isFutureMusicalRelease = $release->isUpcomingRelease();
                             $announcedDateLabel = $release->formattedAnnouncedDate();
                             $releaseDateLabel = $release->formattedReleaseDate();
@@ -528,7 +527,7 @@
                             <div class="min-w-0">
                                 {{-- Portada con enlace a la ficha y respaldo explícito (sin portada vs. imagen rota) --}}
                                 <a href="{{ $releaseUrl }}" class="sevenrock-card-motion-frame block relative aspect-square overflow-hidden bg-[#121215] border border-white/10" aria-label="Ver ficha de {{ $release->title }} de {{ $release->artist_name }}">
-                                    @if ($hasCover && $coverUrl)
+                                    @if ($coverUrl)
                                         <div class="sevenrock-card-motion-reveal" aria-hidden="true">
                                             <span class="sevenrock-card-motion-reveal-label">{{ $release->artist_name }}</span>
                                             <p class="sevenrock-card-motion-reveal-text">{{ $extendedRelDesc !== '' ? $extendedRelDesc : ($release->title . ' — Nuevo lanzamiento en Seven Rock Radio.') }}</p>
@@ -537,7 +536,7 @@
                                              alt="Portada de {{ $release->title }} — {{ $release->artist_name }}"
                                              width="400" height="400"
                                              onerror="this.style.display='none'; this.nextElementSibling.classList.remove('hidden'); this.nextElementSibling.classList.add('flex');"
-                                             class="sevenrock-card-motion-media h-full w-full object-cover"
+                                             class="sevenrock-card-motion-media release-card-media-img h-full w-full object-contain object-center p-2"
                                              loading="lazy" decoding="async">
                                         <div class="hidden h-full w-full flex-col items-center justify-center p-4 bg-[#121215] text-center">
                                             <span class="text-[9px] font-semibold uppercase tracking-[.22em] text-amber-400">Imagen no disponible</span>

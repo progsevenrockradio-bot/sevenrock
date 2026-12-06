@@ -370,15 +370,16 @@ class SiteController extends Controller
         }
 
         // 4. Nuevos lanzamientos
-        $releaseItems = $newReleases->filter(fn ($r) => ! empty($r->cover_image_url))->take(4)->values();
+        $releaseItems = $newReleases->filter(fn ($r) => filled($r->publicCardImageUrl()))->take(4)->values();
         if ($releaseItems->isNotEmpty()) {
             $slides[] = [
                 'type'  => 'group-cards',
                 'group' => 'releases',
                 'label' => 'Nuevos Lanzamientos',
                 'cards' => $releaseItems->map(fn ($r, $idx) => [
-                    'image'           => $r->cover_image_url,
-                    'object_position' => '50% 15%',
+                    'image'           => $r->publicCardImageUrl(),
+                    'media_fit'       => 'contain',
+                    'object_position' => '50% 50%',
                     'title'           => trim((string) $r->title),
                     'subtitle'        => trim((string) $r->artist_name),
                     'schedule'        => $r->formattedReleaseDate() ? 'Lanzamiento: ' . $r->formattedReleaseDate() : '',

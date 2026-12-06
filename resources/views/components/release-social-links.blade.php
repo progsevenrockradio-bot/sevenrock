@@ -1,6 +1,7 @@
 @props(['release'])
 @foreach (['facebook' => 'Facebook', 'instagram' => 'Instagram'] as $network => $label)
-    @php($socialUrl = app(\App\Services\ReleaseIntake\ReleaseSocialLinks::class)->normalize((string) $release->{$network.'_url'}, $network))
+    @php($normalizedSocial = app(\App\Services\ReleaseIntake\ReleaseSocialLinks::class)->normalize((string) $release->{$network.'_url'}, $network))
+    @php($socialUrl = \App\Support\ReleasePublicContentPolicy::filterPlatformPublicUrl($normalizedSocial, $network))
     @if($socialUrl)
         <a href="{{ $socialUrl }}" target="_blank" rel="noopener noreferrer" class="inline-flex transition-transform duration-200 ease-out motion-safe:hover:scale-125 motion-safe:focus-visible:scale-125 motion-safe:active:scale-110 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-current {{ $network === 'facebook' ? 'text-info' : 'text-accent' }}" title="{{ $label }}" aria-label="{{ $label }} de {{ $release->artist_name }}">
             @if($network === 'facebook')
