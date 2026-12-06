@@ -117,6 +117,8 @@ Route::view('/copyright-policy', 'pages.copyright-policy')->name('copyright-poli
 Route::get('/new-releases', [SiteController::class, 'newReleases'])->name('new-releases.index');
 Route::redirect('/lanzamientos', '/new-releases');
 Route::redirect('/nuevos-lanzamientos', '/new-releases');
+Route::get('/lanzamientos/{slug}', static fn (string $slug) => redirect()->route('new-releases.single', ['slug' => $slug]));
+Route::get('/nuevos-lanzamientos/{slug}', static fn (string $slug) => redirect()->route('new-releases.single', ['slug' => $slug]));
 Route::get('/new-releases/{slug}', [SiteController::class, 'newReleaseSingle'])->name('new-releases.single');
 Route::get('/colaboradores/{slug}', [SiteController::class, 'agencyPublicProfile'])->name('agency.public-profile');
 Route::post('/posts/{post}/comments', [CommentController::class, 'store'])->middleware(['throttle:comment-submit', \App\Http\Middleware\PreventSpamWithHoneypot::class])->name('posts.comments.store');

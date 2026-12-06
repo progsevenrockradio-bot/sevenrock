@@ -203,20 +203,12 @@ final class SitemapController extends Controller
             $xml .= $this->url($loc, '0.6', 'weekly', $lastmod);
         }
 
-        // 7. Nuevos lanzamientos activos y no futuros
+        // 7. Nuevos lanzamientos activos y públicos
         $releases = NewRelease::query()
-            ->publiclyAccessible()
-            ->where('is_active', true)
-            ->where('show_in_feed', true)
-            ->whereNotNull('audio_path')
-            ->where('audio_path', '!=', '')
-            ->where(function ($q): void {
-                $q->whereNull('released_at')
-                  ->orWhere('released_at', '<=', now());
-            })
+            ->publicCatalogBase()
             ->whereNotNull('slug')
             ->where('slug', '!=', '')
-            ->orderByDesc('released_at')
+            ->orderByReleaseRecency()
             ->get();
 
         foreach ($releases as $release) {

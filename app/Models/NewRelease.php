@@ -140,6 +140,126 @@ class NewRelease extends Model
     }
 
     /**
+     * Criterio base compartido por el catálogo público de Nuevos Lanzamientos:
+     * activo, aprobado editorialmente, sin retenciones ni embargo, publicado efectivamente
+     * y habilitado para mostrarse en el feed público (sin exigir archivo MP3).
+     */
+    public function scopePublicCatalogBase(Builder $query): Builder
+    {
+        return $query
+            ->publiclyAccessible()
+            ->where('show_in_feed', true);
+    }
+
+    /**
+     * Orden editorial por fecha real del lanzamiento musical (`released_at` descendente),
+     * desempatando por fecha de publicación en Seven Rock Radio y después por ID.
+     */
+    public function scopeOrderByReleaseRecency(Builder $query): Builder
+    {
+        return $query
+            ->orderByDesc('released_at')
+            ->orderByRaw('CASE WHEN published_at IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderByDesc('published_at')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * Novedades ya editadas (fecha real confirmada hoy o anterior), ordenadas por `released_at` DESC.
+     */
+    public function scopeLatestAvailableReleases(Builder $query): Builder
+    {
+        return $query
+            ->publicCatalogBase()
+            ->whereNotNull('released_at')
+            ->whereDate('released_at', '<=', now()->toDateString())
+            ->orderByReleaseRecency();
+    }
+
+    /**
+     * Lanzamientos futuros ya aprobados y anunciables, ordenados del más próximo al más lejano.
+     */
+    public function scopeUpcomingPublicReleases(Builder $query): Builder
+    {
+        return $query
+            ->publicCatalogBase()
+            ->whereNotNull('released_at')
+            ->whereDate('released_at', '>', now()->toDateString())
+            ->orderBy('released_at', 'asc')
+            ->orderByRaw('CASE WHEN published_at IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderByDesc('published_at')
+            ->orderByDesc('id');
+    }
+
+    /**
+     * Registros públicos del catálogo sin fecha real confirmada (`released_at IS NULL`).
+     */
+    public function scopeUnconfirmedDatePublicReleases(Builder $query): Builder
+    {
+        return $query
+            ->publicCatalogBase()
+            ->whereNull('released_at')
+            ->orderByRaw('CASE WHEN published_at IS NULL THEN 1 ELSE 0 END ASC')
+            ->orderByDesc('published_at')
+            ->orderByDesc('id');
+    }
+
+    public function isUpcomingRelease(): bool
+    {
+        return $this->released_at !== null
+            && $this->released_at->copy()->startOfDay()->gt(now()->startOfDay());
+    }
+
+    public function hasConfirmedReleaseDate(): bool
+    {
+        return $this->released_at !== null;
+    }
+
+    public function formattedReleaseDate(): ?string
+    {
+        return $this->released_at?->copy()->locale('es')->translatedFormat('j \d\e F \d\e Y');
+    }
+
+    public function formattedAnnouncedDate(): ?string
+    {
+        return $this->announced_at?->copy()->locale('es')->translatedFormat('j \d\e F \d\e Y');
+    }
+
+    public function formattedPublishedDate(): ?string
+    {
+        $date = $this->published_at ?? $this->created_at;
+
+        return $date?->copy()->locale('es')->translatedFormat('j \d\e F \d\e Y');
+    }
+
+    public static function safeExternalUrl(?string $url): ?string
+    {
+        $trimmed = trim((string) $url);
+        if ($trimmed === '' || filter_var($trimmed, FILTER_VALIDATE_URL) === false) {
+            return null;
+        }
+
+        $scheme = strtolower((string) parse_url($trimmed, PHP_URL_SCHEME));
+
+        return in_array($scheme, ['http', 'https'], true) ? $trimmed : null;
+    }
+
+    public function getSpotifyPublicUrlAttribute(): ?string
+    {
+        return self::safeExternalUrl($this->spotify_url);
+    }
+
+    public function getYoutubePublicUrlAttribute(): ?string
+    {
+        return self::safeExternalUrl($this->youtube_url);
+    }
+
+    public function getOfficialPublicUrlAttribute(): ?string
+    {
+        return self::safeExternalUrl($this->official_url);
+    }
+
+    /**
      * Criterio público único de la ficha: activo, publicado efectivamente y sin embargo vigente.
      *
      * - Permite anunciar un álbum/single con fecha musical futura (`released_at > now()`)

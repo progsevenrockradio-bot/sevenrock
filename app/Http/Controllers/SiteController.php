@@ -134,10 +134,7 @@ class SiteController extends Controller
 
         $newReleases = $this->safeValue(
             fn () => NewRelease::query()
-                ->publiclyAccessible()
-                ->where('show_in_feed', true)
-                ->orderByRaw('COALESCE(published_at, created_at) DESC')
-                ->orderByDesc('id')
+                ->latestAvailableReleases()
                 ->take(4)
                 ->get(),
             collect()
@@ -384,7 +381,7 @@ class SiteController extends Controller
                     'object_position' => '50% 15%',
                     'title'           => trim((string) $r->title),
                     'subtitle'        => trim((string) $r->artist_name),
-                    'schedule'        => '',
+                    'schedule'        => $r->formattedReleaseDate() ? 'Lanzamiento: ' . $r->formattedReleaseDate() : '',
                     'badge'           => 'Lanzamiento',
                     'url'             => ! empty($r->slug) ? route('new-releases.single', $r->slug) : route('new-releases.index'),
                     'external'        => false,
@@ -540,17 +537,21 @@ class SiteController extends Controller
     public function newReleases(): View
     {
         $newReleases = NewRelease::query()
-            ->publiclyAccessible()
-            ->where('is_active', true)
-            ->where('show_in_feed', true)
-            ->whereNotNull('audio_path')
-            ->where('audio_path', '!=', '')
-            ->orderByDesc('released_at')
-            ->latest()
+            ->latestAvailableReleases()
             ->paginate(12);
+
+        $upcomingReleases = NewRelease::query()
+            ->upcomingPublicReleases()
+            ->get();
+
+        $unconfirmedReleases = NewRelease::query()
+            ->unconfirmedDatePublicReleases()
+            ->get();
 
         return view('pages.new-releases-index', [
             'newReleases' => $newReleases,
+            'upcomingReleases' => $upcomingReleases,
+            'unconfirmedReleases' => $unconfirmedReleases,
         ]);
     }
 
@@ -726,11 +727,9 @@ class SiteController extends Controller
         $songs = $this->safeValue(
             fn () => NewRelease::query()
                 ->with('radioArtist')
-                ->publiclyAccessible()
-                ->where('is_active', true)
-                ->where(fn ($q) => $q->whereNull('released_at')->orWhere('released_at', '<=', now()))
-                ->orderByDesc('released_at')
-                ->orderByDesc('id')
+                ->latestAvailableReleases()
+                ->whereNotNull('audio_path')
+                ->where('audio_path', '!=', '')
                 ->take(50)
                 ->get(),
             collect()

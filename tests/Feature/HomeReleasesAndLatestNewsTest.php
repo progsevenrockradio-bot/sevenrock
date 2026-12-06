@@ -121,7 +121,7 @@ final class HomeReleasesAndLatestNewsTest extends TestCase
             ->assertSee('Nuevo disco de rock psicodelico desde Francia.')
             ->assertDontSee('["<p>')
             ->assertSee('Lanzamiento:')
-            ->assertSee('Publicado:')
+            ->assertSee('Publicado en Seven Rock Radio:')
             ->assertSee(route('new-releases.single', $validWithCover->slug), false)
             ->assertSee('Dreams')
             ->assertSee('Sin portada registrada')

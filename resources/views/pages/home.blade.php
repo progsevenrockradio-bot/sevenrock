@@ -516,15 +516,13 @@
                             $hasCover = filled($release->cover_image);
                             $coverUrl = $hasCover ? \App\Support\PublicMediaUrl::normalizePublicUrl($release->cover_image) : null;
                             $hasReleaseReveal = (bool) ($hasCover && $coverUrl && ($extendedRelDesc !== '' || $cleanRelDesc !== ''));
-                            $isFutureMusicalRelease = $release->released_at !== null && $release->released_at->isFuture();
-                            $announcedDateLabel = $release->announced_at?->locale('es')->translatedFormat('j \d\e F \d\e Y');
-                            $releaseDateLabel = $release->released_at?->locale('es')->translatedFormat('j \d\e F \d\e Y');
-                            $effectivePublishedAt = $release->published_at ?? $release->created_at;
-                            $publishedDateLabel = $effectivePublishedAt?->locale('es')->translatedFormat('j \d\e F \d\e Y');
-                            $showPublishedDate = $publishedDateLabel && (
-                                (! $releaseDateLabel && ! $announcedDateLabel)
-                                || ($release->released_at && $effectivePublishedAt && $release->released_at->toDateString() !== $effectivePublishedAt->toDateString())
-                            );
+                            $isFutureMusicalRelease = $release->isUpcomingRelease();
+                            $announcedDateLabel = $release->formattedAnnouncedDate();
+                            $releaseDateLabel = $release->formattedReleaseDate();
+                            $publishedDateLabel = $release->formattedPublishedDate();
+                            $spotifyUrl = $release->spotify_public_url;
+                            $youtubeUrl = $release->youtube_public_url;
+                            $officialUrl = $release->official_public_url;
                         @endphp
                         <article class="home-news-card {{ $hasReleaseReveal ? 'home-news-card--has-reveal' : '' }} sevenrock-card-motion lucille-flat-surface p-4 flex h-full min-w-0 flex-col justify-between transition-colors duration-200 hover:border-lucille-accent/40 group">
                             <div class="min-w-0">
@@ -566,23 +564,25 @@
                                 </h3>
                                 <p class="mt-1 text-[11px] font-semibold uppercase tracking-[.16em] text-gray-300 line-clamp-1 break-words">{{ $release->artist_name }}</p>
 
-                                <div class="mt-2 space-y-0.5 text-[10px] uppercase tracking-[.08em] text-gray-400">
+                                <div class="mt-2 space-y-0.5 text-[10px] uppercase tracking-[.08em]">
                                     @if ($isFutureMusicalRelease)
                                         <span class="mb-1 inline-flex items-center rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-amber-300">
                                             Próximo lanzamiento
                                         </span>
                                     @endif
-                                    @if ($announcedDateLabel)
-                                        <p><span class="text-gray-500">Anunciado el</span> {{ $announcedDateLabel }}</p>
-                                    @endif
                                     @if ($releaseDateLabel)
-                                        <p>
-                                            <span class="text-gray-500">{{ $isFutureMusicalRelease ? 'Lanzamiento previsto para el' : 'Lanzamiento el' }}</span>
+                                        <p class="text-lucille-heading font-semibold">
+                                            <span class="text-gray-400 font-normal">{{ $isFutureMusicalRelease ? 'Lanzamiento previsto:' : 'Lanzamiento:' }}</span>
                                             {{ $releaseDateLabel }}
                                         </p>
+                                    @else
+                                        <p class="text-amber-300 font-semibold">Fecha no confirmada</p>
                                     @endif
-                                    @if ($showPublishedDate)
-                                        <p><span class="text-gray-500">Publicado en SevenRock el</span> {{ $publishedDateLabel }}</p>
+                                    @if ($announcedDateLabel)
+                                        <p class="text-gray-400"><span class="text-gray-500">Anunciado:</span> {{ $announcedDateLabel }}</p>
+                                    @endif
+                                    @if ($publishedDateLabel)
+                                        <p class="text-gray-400"><span class="text-gray-500">Publicado en Seven Rock Radio:</span> {{ $publishedDateLabel }}</p>
                                     @endif
                                 </div>
 
@@ -592,7 +592,7 @@
                             </div>
 
                             <div class="mt-auto pt-4">
-                                @if ($release->audio_url)
+                                @if (filled($release->audio_url))
                                     <div class="mb-3 border-t border-lucille-line/20 pt-3">
                                         <audio src="{{ $release->audio_url }}" controls class="w-full h-8 accent-lucille-accent dark-audio" controlsList="nodownload"></audio>
                                     </div>
@@ -601,17 +601,24 @@
                                 <div class="flex items-center justify-between gap-2 border-t border-lucille-line/20 pt-3">
                                     <div class="flex items-center gap-3">
                                         <x-release-social-links :release="$release" />
-                                        @if ($release->spotify_url)
-                                            <a href="{{ $release->spotify_url }}" target="_blank" rel="noreferrer" class="text-[#1DB954] hover:scale-110 transition-transform" title="Escuchar en Spotify" aria-label="Escuchar {{ $release->title }} en Spotify">
-                                                <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                                        @if ($spotifyUrl)
+                                            <a href="{{ $spotifyUrl }}" target="_blank" rel="noreferrer" class="text-[#1DB954] hover:scale-110 transition-transform" title="Escuchar en Spotify" aria-label="Escuchar {{ $release->title }} en Spotify">
+                                                <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                                     <path d="M12 0C5.4 0 0 5.4 0 12s5.4 12 12 12 12-5.4 12-12S18.66 0 12 0zm5.521 17.34c-.24.359-.66.48-1.02.24-2.82-1.74-6.36-2.129-10.56-1.17-.419.09-.81-.179-.9-.6-.09-.42.18-.81.6-.9 4.62-1.051 8.58-.6 11.76 1.348.36.24.48.66.24 1.022zm1.44-3.3c-.3.42-.84.6-1.26.3-3.24-1.98-8.16-2.58-12-1.38-.479.12-.99-.12-1.11-.6-.12-.48.12-.99.6-1.11 4.38-1.32 9.78-.6 13.5 1.68.42.24.6.78.27 1.2zm.12-3.36C15.24 8.4 8.82 8.16 5.16 9.3c-.6.18-1.26-.18-1.44-.78-.18-.6.18-1.26.78-1.44 4.26-1.29 11.34-1.02 15.84 1.65.54.3.72 1.02.42 1.56-.3.48-1.02.72-1.56.42z"/>
                                                 </svg>
                                             </a>
                                         @endif
-                                        @if ($release->youtube_url)
-                                            <a href="{{ $release->youtube_url }}" target="_blank" rel="noreferrer" class="text-[#FF0000] hover:scale-110 transition-transform" title="Ver en YouTube" aria-label="Ver {{ $release->title }} en YouTube">
-                                                <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24">
+                                        @if ($youtubeUrl)
+                                            <a href="{{ $youtubeUrl }}" target="_blank" rel="noreferrer" class="text-[#FF0000] hover:scale-110 transition-transform" title="Ver en YouTube" aria-label="Ver {{ $release->title }} en YouTube">
+                                                <svg class="h-5 w-5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                                     <path d="M23.498 6.163a3.003 3.003 0 00-2.11-2.11C19.517 3.545 12 3.545 12 3.545s-7.517 0-9.388.508a3.003 3.003 0 00-2.11 2.11C0 8.033 0 12 0 12s0 3.967.502 5.837a3.003 3.003 0 002.11 2.11c1.871.508 9.388.508 9.388.508s7.517 0 9.388-.508a3.003 3.003 0 002.11-2.11C24 15.967 24 12 24 12s0-3.967-.502-5.837zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+                                                </svg>
+                                            </a>
+                                        @endif
+                                        @if ($officialUrl)
+                                            <a href="{{ $officialUrl }}" target="_blank" rel="noreferrer" class="text-lucille-heading hover:text-lucille-accent transition-colors" title="Enlace oficial" aria-label="Enlace oficial de {{ $release->title }}">
+                                                <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
                                                 </svg>
                                             </a>
                                         @endif

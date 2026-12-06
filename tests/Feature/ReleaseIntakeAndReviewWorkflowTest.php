@@ -235,10 +235,18 @@ final class ReleaseIntakeAndReviewWorkflowTest extends TestCase
 
         $response = $this->get(route('home'));
         $response->assertOk()
+            ->assertSee('Single Reciente Hoy')
+            ->assertSee('Lanzamiento:')
+            ->assertSee('Publicado en Seven Rock Radio:')
+            ->assertDontSee('Album Futuro 2027');
+
+        $catalogResponse = $this->get(route('new-releases.index'));
+        $catalogResponse->assertOk()
+            ->assertSee('Single Reciente Hoy')
+            ->assertSee('Album Futuro 2027')
             ->assertSee('Próximo lanzamiento')
-            ->assertSee('Anunciado el')
-            ->assertSee('Lanzamiento previsto para el')
-            ->assertSee('Publicado en SevenRock el')
+            ->assertSee('Lanzamiento previsto:')
+            ->assertSee('Publicado en Seven Rock Radio:')
             ->assertSeeInOrder(['Single Reciente Hoy', 'Album Futuro 2027']);
     }
 }
