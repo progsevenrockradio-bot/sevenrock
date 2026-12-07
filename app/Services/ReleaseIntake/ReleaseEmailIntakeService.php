@@ -9,6 +9,8 @@ use App\Models\NewRelease;
 use App\Models\ReleaseIntakeSender;
 use App\Models\ReleaseIntakeSetting;
 use App\Services\EmailSecurityVerifier;
+use App\Services\PressMaterials\PressMaterialLinkExtractor;
+use App\Services\PressMaterials\PressMaterialRegistryService;
 use App\Services\ReleaseScheduleManager;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -247,15 +249,32 @@ class ReleaseEmailIntakeService
         $receivedAt = $payload['received_at'] instanceof Carbon
             ? $payload['received_at']
             : Carbon::parse((string) ($payload['received_at'] ?? now()));
+        $rawHtml = (string) ($payload['body_html'] ?? '');
+
+        // Extraer inventario completo de material de prensa desde texto + HTML antes de cualquier truncado
+        $pressMaterialLinks = app(PressMaterialLinkExtractor::class)->extract($bodyText, $rawHtml, $receivedAt);
 
         // 1. Deduplicación estricta por Message-ID (nunca sobrescribe ni duplica)
-        if ($messageId !== '' && NewRelease::withTrashed()->where('source_message_id', $messageId)->exists()) {
-            return [
-                'outcome' => 'duplicate',
-                'release' => null,
-                'is_spoofing' => false,
-                'reason' => 'Message-ID ya registrado previamente.',
-            ];
+        if ($messageId !== '') {
+            $existingByMessage = NewRelease::withTrashed()->where('source_message_id', $messageId)->first();
+            if ($existingByMessage !== null) {
+                if (! $dryRun && $pressMaterialLinks !== []) {
+                    app(PressMaterialRegistryService::class)->registerForDelivery(
+                        $existingByMessage,
+                        $pressMaterialLinks,
+                        $payload['mailbox'] ?? null,
+                        $messageId,
+                        $receivedAt
+                    );
+                }
+
+                return [
+                    'outcome' => 'duplicate',
+                    'release' => null,
+                    'is_spoofing' => false,
+                    'reason' => 'Message-ID ya registrado previamente.',
+                ];
+            }
         }
 
         // 2. Verificar autenticidad técnica del remitente (SPF/DKIM/DMARC)
@@ -270,7 +289,18 @@ class ReleaseEmailIntakeService
 
         // 3b. Deduplicación cruzada entre buzones (mismo artista + título + fecha musical o mismo contenido)
         $releaseType = $this->detectReleaseType($subject, $bodyText);
-        if ($this->hasExistingDuplicateProposal($artistName, $releaseTitle, $musicalReleaseDate, $bodyText, $releaseType)) {
+        $existingDuplicate = $this->findExistingDuplicateProposal($artistName, $releaseTitle, $musicalReleaseDate, $bodyText, $releaseType);
+        if ($existingDuplicate !== null) {
+            if (! $dryRun && $pressMaterialLinks !== []) {
+                app(PressMaterialRegistryService::class)->registerForDelivery(
+                    $existingDuplicate,
+                    $pressMaterialLinks,
+                    $payload['mailbox'] ?? null,
+                    $messageId,
+                    $receivedAt
+                );
+            }
+
             return [
                 'outcome' => 'duplicate',
                 'release' => null,
@@ -280,7 +310,10 @@ class ReleaseEmailIntakeService
         }
 
         // 4. Extraer enlaces sin inventar datos ni usar IA de pago
-        $links = $this->extractLinks($bodyText);
+        $links = $this->extractLinks($bodyText, $rawHtml);
+        if ($links['download'] === null && $pressMaterialLinks !== []) {
+            $links['download'] = mb_substr((string) $pressMaterialLinks[0]['url'], 0, 1000);
+        }
         $social = app(ReleaseSocialLinks::class)->extract($bodyText, (string) ($payload['body_html'] ?? ''), $artistName);
         $links['youtube'] = $social['selected']['youtube'];
         $links['spotify'] = $social['selected']['spotify'];
@@ -432,6 +465,16 @@ class ReleaseEmailIntakeService
             ]);
         });
 
+        if ($pressMaterialLinks !== []) {
+            app(PressMaterialRegistryService::class)->registerForDelivery(
+                $release,
+                $pressMaterialLinks,
+                $payload['mailbox'] ?? null,
+                $messageId,
+                $receivedAt
+            );
+        }
+
         if ($reviewIncidentReason !== null) {
             app(ReleaseTelegramDigest::class)->captureReviewIncident($release, $reviewIncidentReason);
         }
@@ -551,7 +594,7 @@ class ReleaseEmailIntakeService
     /**
      * @return array{youtube: ?string, spotify: ?string, official: ?string, download: ?string}
      */
-    private function extractLinks(string $text): array
+    private function extractLinks(string $text, string $html = ''): array
     {
         $links = [
             'youtube' => null,
@@ -560,19 +603,28 @@ class ReleaseEmailIntakeService
             'download' => null,
         ];
 
-        if (! preg_match_all('~https?://[^\s<>"\'\)\]]+~i', $text, $matches)) {
+        $rawPool = [];
+        if ($html !== '' && preg_match_all('/<a\b[^>]*\bhref\s*=\s*["\']([^"\']+)["\']/i', $html, $hrefMatches)) {
+            $rawPool = array_merge($rawPool, $hrefMatches[1]);
+        }
+        $combined = trim($text . "\n" . ($html !== '' ? strip_tags($html) : ''));
+        if ($combined !== '' && preg_match_all('~https?://[^\s<>"\'\)\]]+~i', $combined, $matches)) {
+            $rawPool = array_merge($rawPool, $matches[0]);
+        }
+
+        if ($rawPool === []) {
             return $links;
         }
 
-        foreach (array_unique($matches[0]) as $rawUrl) {
-            $url = rtrim(trim($rawUrl), '.,;');
+        foreach (array_unique($rawPool) as $rawUrl) {
+            $url = rtrim(html_entity_decode(trim($rawUrl), ENT_QUOTES | ENT_HTML5, 'UTF-8'), '.,;');
             $lower = strtolower($url);
 
             if ($links['youtube'] === null && (str_contains($lower, 'youtube.com') || str_contains($lower, 'youtu.be'))) {
                 $links['youtube'] = mb_substr($url, 0, 1000);
             } elseif ($links['spotify'] === null && str_contains($lower, 'open.spotify.com')) {
                 $links['spotify'] = mb_substr($url, 0, 1000);
-            } elseif ($links['download'] === null && preg_match('/(drive\.google\.com|dropbox\.com|wetransfer\.com|we\.tl|fromsmash\.com|transfernow\.net|mega\.nz)/i', $lower)) {
+            } elseif ($links['download'] === null && preg_match('/(drive\.google\.com|dropbox\.com|wetransfer\.com|we\.tl|fromsmash\.com|transfernow\.net|mega\.nz|swisstransfer\.com|filemail\.com|mediafire\.com|box\.com|onedrive\.live\.com|1drv\.ms|sharepoint\.com|haulix\.com|disco\.ac|fatdrop\.co\.uk)/i', $lower)) {
                 $links['download'] = mb_substr($url, 0, 1000);
             } elseif ($links['official'] === null && ! preg_match('/(unsubscribe|mailchimp|list-manage|tracking|pixel)/i', $lower)) {
                 $links['official'] = mb_substr($url, 0, 1000);
@@ -689,13 +741,13 @@ class ReleaseEmailIntakeService
         return array_values($folders);
     }
 
-    private function hasExistingDuplicateProposal(
+    private function findExistingDuplicateProposal(
         string $artistName,
         string $releaseTitle,
         ?string $musicalReleaseDate,
         string $bodyText,
         string $releaseType = ''
-    ): bool {
+    ): ?NewRelease {
         $normalizedArtist = mb_strtolower(trim($artistName));
         $normalizedTitle = mb_strtolower(trim($releaseTitle));
 
@@ -725,7 +777,17 @@ class ReleaseEmailIntakeService
             $hasCondition = true;
         }
 
-        return $hasCondition && $query->exists();
+        return $hasCondition ? $query->first() : null;
+    }
+
+    private function hasExistingDuplicateProposal(
+        string $artistName,
+        string $releaseTitle,
+        ?string $musicalReleaseDate,
+        string $bodyText,
+        string $releaseType = ''
+    ): bool {
+        return $this->findExistingDuplicateProposal($artistName, $releaseTitle, $musicalReleaseDate, $bodyText, $releaseType) !== null;
     }
 
     private function normalizeMessageId(string $raw): string

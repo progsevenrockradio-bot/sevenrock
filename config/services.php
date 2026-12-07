@@ -147,4 +147,21 @@ return [
         'expiry_alert_hours' => (int) env('EXTERNAL_PROGRAMS_EXPIRY_ALERT_HOURS', 24),
     ],
 
+    'press_materials' => [
+        'enabled' => (bool) env('PRESS_MATERIALS_DOWNLOAD_ENABLED', false),
+        // Debe apuntar exclusivamente a un bucket R2 con r2.dev y dominios personalizados desactivados.
+        'private_bucket_verified' => (bool) env(
+            'PRESS_MATERIALS_PRIVATE_BUCKET_VERIFIED',
+            env('PRESS_SUBMISSIONS_PRIVATE_BUCKET_VERIFIED', false)
+        ),
+        'storage_disk' => 'r2_private',
+        'storage_prefix' => trim((string) env('PRESS_MATERIALS_STORAGE_PREFIX', 'prensa/materiales'), '/'),
+        'batch_limit' => (int) env('PRESS_MATERIALS_BATCH_LIMIT', 10),
+        'max_file_size_bytes' => (int) env('PRESS_MATERIALS_MAX_FILE_SIZE_BYTES', 62914520), // 60 MB
+        'max_attempts' => (int) env('PRESS_MATERIALS_MAX_ATTEMPTS', 4),
+        'max_redirects' => (int) env('PRESS_MATERIALS_MAX_REDIRECTS', 5),
+        'timeout_seconds' => (int) env('PRESS_MATERIALS_TIMEOUT_SECONDS', 30),
+        'telegram_alerts_enabled' => (bool) env('PRESS_MATERIALS_TELEGRAM_ALERTS_ENABLED', false),
+    ],
+
 ];

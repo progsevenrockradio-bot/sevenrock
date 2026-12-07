@@ -253,7 +253,9 @@ class AdminEditorialController extends Controller
         $this->ensureAuthorized();
         $this->ensureFromEmailPipeline($post);
 
-        $post->loadMissing(['sanitizedMeta', 'incidents' => function ($q) {
+        $post->loadMissing(['sanitizedMeta', 'pressMaterialLinks' => function ($q) {
+            $q->orderBy('id');
+        }, 'incidents' => function ($q) {
             $q->orderByDesc('created_at');
         }, 'taxonomies']);
 
@@ -348,6 +350,41 @@ class AdminEditorialController extends Controller
                     'approved_by'          => $meta?->approver?->name ?? ($meta?->approved_by ? "Usuario #{$meta->approved_by}" : null),
                 ],
                 'media_inventory'      => $mediaInventory,
+                'press_materials'      => (\Illuminate\Support\Facades\Schema::hasTable('press_material_links') ? $post->pressMaterialLinks : collect())->map(static function (\App\Models\PressMaterialLink $pml): array {
+                    return [
+                        'id' => $pml->id,
+                        'provider' => $pml->provider,
+                        'provider_label' => data_get($pml->metadata, 'provider_label', $pml->provider),
+                        'capability' => $pml->provider_capability,
+                        'capability_label' => $pml->capabilityLabel(),
+                        'resource_kind' => $pml->resource_kind,
+                        'redacted_url' => $pml->redacted_url,
+                        'link_label' => $pml->link_label,
+                        'has_sensitive_token' => (bool) $pml->has_sensitive_token,
+                        'status' => $pml->status,
+                        'status_label' => $pml->statusLabel(),
+                        'status_badge_classes' => $pml->statusBadgeClasses(),
+                        'attempts' => $pml->attempts,
+                        'max_attempts' => $pml->max_attempts,
+                        'next_retry_at' => $pml->next_retry_at?->format('d/m/Y H:i'),
+                        'expires_at' => $pml->expires_at?->format('d/m/Y H:i'),
+                        'last_result_reason' => $pml->last_result_reason,
+                        'detected_mime' => $pml->detected_mime,
+                        'original_filename' => $pml->original_filename,
+                        'human_file_size' => $pml->humanFileSize(),
+                        'requires_manual_selection' => (bool) $pml->requires_manual_selection,
+                        'folder_inventory' => is_array($pml->folder_inventory) ? $pml->folder_inventory : [],
+                        'can_download' => $pml->status === \App\Models\PressMaterialLink::STATUS_DOWNLOADED_VERIFIED && ! empty($pml->storage_path),
+                        'download_url' => $pml->status === \App\Models\PressMaterialLink::STATUS_DOWNLOADED_VERIFIED && ! empty($pml->storage_path)
+                            ? route('admin.press-materials.download', $pml)
+                            : null,
+                        'can_retry' => $pml->provider_capability === \App\Models\PressMaterialLink::CAPABILITY_AUTO_DOWNLOAD
+                            && ! $pml->requires_manual_selection
+                            && $pml->attempts < $pml->max_attempts
+                            && $pml->status !== \App\Models\PressMaterialLink::STATUS_DOWNLOADED_VERIFIED,
+                        'retry_url' => route('admin.press-materials.retry', $pml),
+                    ];
+                })->values()->all(),
                 'source'               => [
                     'name'                 => $sourceInfo['source']?->name ?? 'Remitente No Registrado',
                     'status'               => $sourceInfo['status'],

@@ -107,6 +107,7 @@ Route::get('/{year}/{month}/{day}/{slug}', [SiteController::class, 'singlePost']
     ->name('posts.single');
 Route::get('/shop', [SiteController::class, 'shop'])->name('shop');
 Route::get('/product/{slug}', [SiteController::class, 'productSingle'])->name('products.single');
+Route::view('/enviar-noticias', 'pages.send-news')->name('news-submission-guide');
 Route::get('/contact', [SiteController::class, 'contact'])->name('contact');
 Route::post('/contact', [SiteController::class, 'contactSend'])->middleware(['throttle:contact-form', \App\Http\Middleware\PreventSpamWithHoneypot::class])->name('contact.send');
 Route::post('/home-contact', [SiteController::class, 'homeContactSend'])->middleware(['throttle:contact-form', \App\Http\Middleware\PreventSpamWithHoneypot::class])->name('home.contact.send');
@@ -334,6 +335,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
             Route::get('/{incident}/diff', 'diff')->name('diff');
             Route::post('/{incident}/resolve', 'resolve')->name('resolve');
         });
+    });
+
+    Route::controller(\App\Http\Controllers\Admin\AdminPressMaterialController::class)->prefix('press-materials')->name('press-materials.')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::get('/{pressMaterialLink}/download', 'download')->name('download');
+        Route::post('/{pressMaterialLink}/retry', 'retry')->name('retry');
     });
 
     Route::controller(\App\Http\Controllers\Admin\ModerationController::class)->prefix('moderation')->name('moderation.')->group(function (): void {
@@ -843,3 +850,5 @@ if (app()->environment(['local', 'testing'])) {
     Route::post('/dev/player-scenario/toggle-next-track', [\App\Http\Controllers\Dev\PlayerScenarioController::class, 'toggleNextTrack'])->name('dev.player-scenario.toggle-next');
 }
 
+
+require __DIR__.'/press-submissions.php';

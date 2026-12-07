@@ -785,5 +785,9 @@ class Post extends Model
     {
         return ! empty($this->getPendingSources());
     }
-}
 
+    public function pressMaterialLinks(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    {
+        return $this->morphMany(PressMaterialLink::class, 'linkable');
+    }
+}

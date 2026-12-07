@@ -71,5 +71,9 @@ class ExternalNewsIngestion extends Model
     {
         return $this->belongsTo(EditorialIncident::class, 'incident_id');
     }
-}
 
+    public function pressMaterialLinks(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    {
+        return $this->morphMany(PressMaterialLink::class, 'linkable');
+    }
+}

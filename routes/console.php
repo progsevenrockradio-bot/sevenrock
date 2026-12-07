@@ -511,3 +511,10 @@ Schedule::command('releases:notify-promoters')->everyFiveMinutes()->withoutOverl
 Schedule::call(function (): void {
     app(\App\Services\ProducerTelegramNotificationService::class)->retryFailedNotifications();
 })->name('producer-telegram-retry')->everyFiveMinutes()->withoutOverlapping();
+
+// Descarga acotada y segura de material de prensa (independiente de la lectura de correo; inactiva si PRESS_MATERIALS_DOWNLOAD_ENABLED=false)
+Schedule::command('press-materials:process --limit=10 --notify')
+    ->everyTenMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/press-materials.log'));

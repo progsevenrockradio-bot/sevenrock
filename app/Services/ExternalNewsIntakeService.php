@@ -13,6 +13,8 @@ use App\Models\MarketingMailAccount;
 use App\Models\Post;
 use App\Models\PostTaxonomy;
 use App\Models\ThemeSetting;
+use App\Services\PressMaterials\PressMaterialLinkExtractor;
+use App\Services\PressMaterials\PressMaterialRegistryService;
 use App\Support\EditorialStyleGuide;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -806,6 +808,18 @@ class ExternalNewsIntakeService
                         'required_action'         => 'Sin acción: ambas recepciones quedan registradas sobre una sola publicación.',
                     ]);
 
+                    $pressTarget = $dedupe['post'] ?? $dedupe['existing_ingestion'] ?? $ingestion;
+                    $extractedLinks = app(PressMaterialLinkExtractor::class)->extract($cleanText, $rawBody, $receivedAt);
+                    if ($extractedLinks !== []) {
+                        app(PressMaterialRegistryService::class)->registerForDelivery(
+                            $pressTarget,
+                            $extractedLinks,
+                            $mailbox,
+                            $normalizedMessageId,
+                            $receivedAt
+                        );
+                    }
+
                     return [
                         'status'          => 'duplicate',
                         'post_id'         => $dedupe['post']?->id,
@@ -1249,6 +1263,17 @@ class ExternalNewsIntakeService
                 'details'                 => ['retry_payload' => $retryPayload],
             ]);
 
+            $extractedLinks = app(PressMaterialLinkExtractor::class)->extract($cleanText, $rawBody, $receivedAt);
+            if ($extractedLinks !== []) {
+                app(PressMaterialRegistryService::class)->registerForDelivery(
+                    $ingestion,
+                    $extractedLinks,
+                    $mailbox,
+                    $normalizedMessageId,
+                    $receivedAt
+                );
+            }
+
             return [
                 'status'       => 'deferred_limit',
                 'ingestion_id' => $ingestion->id,
@@ -1463,6 +1488,19 @@ class ExternalNewsIntakeService
             'required_action'         => $policyDecision['required_action'],
             'details'                 => [],
         ]);
+
+        $pressRegistry = app(PressMaterialRegistryService::class);
+        $pressRegistry->reparentLinks($ingestion, $post);
+        $extractedLinks = app(PressMaterialLinkExtractor::class)->extract($cleanText, $rawBody, $receivedAt);
+        if ($extractedLinks !== []) {
+            $pressRegistry->registerForDelivery(
+                $post,
+                $extractedLinks,
+                $mailbox,
+                $normalizedMessageId,
+                $receivedAt
+            );
+        }
 
         $notification = null;
         if ($policyDecision['can_auto_publish']) {

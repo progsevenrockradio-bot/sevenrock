@@ -17,4 +17,13 @@
             @include('admin.new-releases._form', ['newRelease' => $newRelease])
         </form>
     </div>
+
+    <div class="mt-6">
+        @include('admin.partials.press-material-links-panel', [
+            'links' => \Illuminate\Support\Facades\Schema::hasTable('press_material_links')
+                ? $newRelease->pressMaterialLinks()->orderBy('id')->get()
+                : collect(),
+            'deliveryLabel' => 'este lanzamiento',
+        ])
+    </div>
 </x-layouts.admin>

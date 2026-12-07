@@ -3,6 +3,7 @@
     $admin = $themeAppearance['admin_texts'] ?? [];
 @endphp
 <x-layouts.admin :title="'Bandeja Editorial - ' . $theme->site_name">
+    @include('admin.press-submissions.entry-link')
     <div 
         x-data="{
             selectedPosts: [],
@@ -1104,6 +1105,46 @@
                                     <div class="rounded-xl border border-white/10 p-3 bg-white/[0.02]">
                                         <div class="text-[10px] uppercase text-gray-400 font-semibold">Audio / MP3</div>
                                         <div class="text-white mt-1" x-text="(quickViewData.media_inventory.attached_mp3s_count !== null ? quickViewData.media_inventory.attached_mp3s_count : 'N/D') + ' MP3 / ' + quickViewData.media_inventory.linked_music_count + ' enlaces'"></div>
+                                    </div>
+                                </div>
+
+                                <div class="rounded-xl border border-white/10 p-4 bg-white/[0.02] space-y-3">
+                                    <div class="flex items-center justify-between">
+                                        <div class="text-[10px] uppercase text-gray-400 font-semibold">Material de Prensa Privado (Enlaces detectados)</div>
+                                        <span class="text-[10px] px-2 py-0.5 rounded-full border border-white/10 bg-white/5 text-gray-200" x-text="(quickViewData.press_materials ? quickViewData.press_materials.length : 0) + ' enlaces'"></span>
+                                    </div>
+
+                                    <template x-if="!quickViewData.press_materials || quickViewData.press_materials.length === 0">
+                                        <p class="text-[11px] text-gray-400">No hay enlaces privados de descarga o plataformas de prensa registrados para esta noticia.</p>
+                                    </template>
+
+                                    <div class="space-y-2.5" x-show="quickViewData.press_materials && quickViewData.press_materials.length > 0">
+                                        <template x-for="pml in quickViewData.press_materials" :key="pml.id">
+                                            <div class="rounded-lg border border-white/10 bg-black/40 p-3 space-y-2">
+                                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                                    <div class="flex flex-wrap items-center gap-1.5">
+                                                        <span class="font-semibold text-white uppercase text-[11px]" x-text="pml.provider_label"></span>
+                                                        <span class="rounded border px-1.5 py-0.5 text-[10px] font-semibold" :class="pml.status_badge_classes" x-text="pml.status_label"></span>
+                                                        <span class="rounded border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] text-gray-300" x-text="pml.capability_label"></span>
+                                                    </div>
+
+                                                    <div class="flex items-center gap-1.5">
+                                                        <template x-if="pml.can_download">
+                                                            <a :href="pml.download_url" class="inline-flex items-center rounded bg-[#c32720] hover:bg-[#a8201a] px-2.5 py-1 text-[10px] font-semibold text-white" x-text="'Descargar (' + (pml.human_file_size || 'archivo') + ')'"></a>
+                                                        </template>
+                                                        <template x-if="pml.can_retry">
+                                                            <form :action="pml.retry_url" method="POST" class="inline">
+                                                                @csrf
+                                                                <button type="submit" class="inline-flex items-center rounded border border-sky-500/30 bg-sky-500/10 hover:bg-sky-500/20 px-2.5 py-1 text-[10px] font-medium text-sky-200 cursor-pointer">Comprobar</button>
+                                                            </form>
+                                                        </template>
+                                                    </div>
+                                                </div>
+
+                                                <div class="font-mono text-[10px] text-gray-300 break-all" x-text="pml.redacted_url"></div>
+                                                <div class="text-[11px] text-gray-400" x-show="pml.last_result_reason" x-text="pml.last_result_reason"></div>
+                                            </div>
+                                        </template>
                                     </div>
                                 </div>
                             </div>

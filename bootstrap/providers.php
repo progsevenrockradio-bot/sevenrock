@@ -7,4 +7,5 @@ return [
     AppServiceProvider::class,
     App\Providers\EventServiceProvider::class,
     BackblazeServiceProvider::class,
+    App\Providers\PressSubmissionServiceProvider::class,
 ];

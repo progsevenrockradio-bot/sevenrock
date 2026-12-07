@@ -719,6 +719,11 @@ class NewRelease extends Model
         return $this->belongsTo(RadioArtist::class, 'radio_artist_id');
     }
 
+    public function pressMaterialLinks(): \Illuminate\Database\Eloquent\Relations\MorphMany
+    {
+        return $this->morphMany(PressMaterialLink::class, 'linkable');
+    }
+
     public function hasValidCoverImage(): bool
     {
         $raw = trim((string) ($this->cover_image ?? ''));

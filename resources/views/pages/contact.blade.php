@@ -15,6 +15,10 @@
 
     <section class="py-10 md:py-16">
         <div class="lucille-content-box max-w-[1200px] mx-auto px-4 sm:px-6">
+            <p class="mb-8 border-b border-base-300 pb-6 leading-relaxed text-base-content/80">
+                ¿Vas a enviarnos una noticia o un lanzamiento?
+                <a href="{{ route('news-submission-guide') }}" class="font-semibold text-base-content underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary">Consulta cómo preparar tu material</a>.
+            </p>
             <div class="grid gap-12 lg:grid-cols-2">
                 <div class="md:pr-[15px]">
                     <h3 class="mb-8 font-display text-[18px] uppercase tracking-[.08em] text-[#dcdcdc] font-normal">{{ $contact['form_title'] }}</h3>
