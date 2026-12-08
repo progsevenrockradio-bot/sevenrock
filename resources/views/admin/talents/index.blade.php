@@ -23,7 +23,7 @@
         $hasActiveFilters = filled($filters['search'] ?? '') || filled($filters['plan'] ?? '') || filled($filters['state'] ?? '');
     @endphp
 
-    <div class="mx-auto max-w-6xl space-y-5 font-sans">
+    <div class="w-full space-y-5 font-sans">
         {{-- Cabecera compacta --}}
         <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4">
             <div>
@@ -276,7 +276,7 @@
                                                 <span class="inline-flex items-center rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">Destacada</span>
                                             @endif
                                         </div>
-                                        <div class="text-[11px] text-gray-400 truncate max-w-[230px]">{{ $talent->email }}</div>
+                                        <div class="text-[11px] text-gray-400 truncate max-w-[230px] xl:max-w-sm">{{ $talent->email }}</div>
                                     </div>
                                 </div>
                             </td>

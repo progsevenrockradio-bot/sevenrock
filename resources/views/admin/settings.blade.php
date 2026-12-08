@@ -1,4 +1,4 @@
-<x-layouts.admin title="Configuración general - {{ $themeSettings->site_name ?? 'Seven Rock Radio' }}">
+<x-layouts.admin width="standard" title="Configuración general - {{ $themeSettings->site_name ?? 'Seven Rock Radio' }}">
     @php
         $bodyFonts = $fonts['body'];
         $headingFonts = $fonts['heading'];

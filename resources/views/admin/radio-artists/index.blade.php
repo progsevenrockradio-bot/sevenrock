@@ -3,7 +3,7 @@
         $hasActiveFilters = filled(request('search'));
     @endphp
 
-    <div class="mx-auto max-w-6xl space-y-5 font-sans">
+    <div class="w-full space-y-5 font-sans">
         {{-- Cabecera compacta --}}
         <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4">
             <div>
@@ -181,12 +181,12 @@
                                         @endif
                                     </div>
                                     <div class="min-w-0">
-                                        <div class="font-semibold text-white text-sm truncate max-w-[200px]">{{ $profile->name }}</div>
+                                        <div class="font-semibold text-white text-sm truncate max-w-[220px] xl:max-w-xs">{{ $profile->name }}</div>
                                         <div class="text-[11px] text-gray-400">Fuente: {{ $profile->source ?: 'Seven Rock Radio' }}</div>
                                     </div>
                                 </div>
                             </td>
-                            <td class="px-3 py-3 max-w-md">
+                            <td class="px-3 py-3 max-w-md xl:max-w-xl">
                                 @if ($summaryText !== '')
                                     <p class="text-xs text-gray-300 line-clamp-2 leading-relaxed">
                                         {{ \Illuminate\Support\Str::limit($summaryText, 120) }}

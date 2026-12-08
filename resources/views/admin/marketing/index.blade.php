@@ -14,7 +14,7 @@
     @endphp
 
     <div
-        class="mx-auto max-w-7xl space-y-5 font-sans"
+        class="w-full space-y-5 font-sans"
         x-data="{
             activeTab: '{{ request('tab', 'contacts') }}',
             showAddContactModal: false,

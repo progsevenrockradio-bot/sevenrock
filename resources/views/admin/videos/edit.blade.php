@@ -1,5 +1,5 @@
 @php $admin = $themeAppearance['admin_texts']; @endphp
-<x-layouts.admin :title="'Editar vídeo'.' - '.$themeSettings->site_name">
+<x-layouts.admin width="reading" :title="'Editar vídeo'.' - '.$themeSettings->site_name">
     <div class="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <a href="{{ route('admin.videos.index') }}" class="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors mb-2">

@@ -1,4 +1,4 @@
-<x-layouts.admin title="Revisar Solicitud - {{ $item->title }}">
+<x-layouts.admin width="standard" title="Revisar Solicitud - {{ $item->title }}">
     <div class="mb-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
             <h1 class="font-display text-3xl uppercase tracking-[.12em] text-[#dcdcdc]">Revisar Solicitud</h1>

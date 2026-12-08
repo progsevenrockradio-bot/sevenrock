@@ -1,14 +1,21 @@
-@props(['title' => 'Seven Rock Radio Admin'])
+@props(['title' => 'Seven Rock Radio Admin', 'width' => 'wide'])
 
 @php
     $theme = $themeSettings ?? \App\Models\ThemeSetting::current();
     $themeAppearance = $themeAppearance ?? \App\Support\ThemeAppearance::resolved();
     $admin = $themeAppearance['admin_texts'] ?? [];
     $adminHomeUrl = auth()->check() ? route('admin.dashboard') : route('admin.login');
+    $mainMaxWidthClass = match ($width) {
+        'reading', 'narrow' => 'max-w-4xl',
+        'standard' => 'max-w-6xl',
+        'editor' => 'max-w-7xl',
+        'full' => 'max-w-none',
+        default => 'max-w-[96rem]',
+    };
 @endphp
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-theme="pinion-dark" data-tune="modern" class="lucille-admin-root overflow-x-clip">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -33,10 +40,20 @@
             --lucille-brand-font: '{{ $theme->brand_mark_font }}';
             --lucille-bg-image: url('{{ $theme->background_url }}');
         }
+
+        html.lucille-admin-root[data-theme="pinion-dark"] {
+            --color-base-100: #101012;
+            --color-base-200: #16161a;
+            --color-base-300: #26262c;
+            --color-base-content: #dcdcdc;
+            --color-neutral: #1f1f25;
+            --color-neutral-content: #dcdcdc;
+            --root-bg: #151515;
+        }
     </style>
 </head>
 <body
-    class="antialiased"
+    class="antialiased overflow-x-clip"
     x-data="{ showHelp: false }"
     @keydown.window.escape="showHelp = false"
     >
@@ -159,7 +176,7 @@
     @endauth
 
     @auth
-    <div class="flex min-h-screen">
+    <div class="flex min-h-screen w-full max-w-full overflow-x-clip">
         <!-- Mobile Sidebar Backdrop -->
         <div id="admin-sidebar-backdrop" class="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm hidden md:hidden" aria-hidden="true"></div>
 
@@ -563,27 +580,27 @@
         </aside>
 
         <!-- Main Content Wrapper -->
-        <div class="flex-1 md:pl-72 flex flex-col min-w-0">
+        <div class="flex-1 md:pl-72 flex flex-col min-w-0 max-w-full">
             <!-- Header bar -->
-            <header class="flex h-20 items-center justify-between px-6 border-b border-[rgba(220,220,220,.08)] bg-[rgba(12,12,13,.35)] backdrop-blur-md sticky top-0 z-40">
-                <div class="flex items-center gap-3">
+            <header class="flex h-16 sm:h-20 items-center justify-between gap-2 px-4 sm:px-6 border-b border-[rgba(220,220,220,.08)] bg-[rgba(12,12,13,.35)] backdrop-blur-md sticky top-0 z-40 min-w-0">
+                <div class="flex items-center gap-3 min-w-0">
                     <!-- Hamburger for mobile -->
-                    <button type="button" id="sidebar-open-btn" class="text-gray-400 hover:text-white md:hidden" aria-label="Abrir menú">
+                    <button type="button" id="sidebar-open-btn" class="text-gray-400 hover:text-white md:hidden shrink-0" aria-label="Abrir menú">
                         <svg class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
                     </button>
                     <!-- Breadcrumbs -->
-                    <nav class="hidden sm:flex items-center space-x-2 text-[10px] text-gray-400 uppercase tracking-widest">
-                        <a href="{{ route('admin.dashboard') }}" class="hover:text-white transition-colors">Admin</a>
-                        <span class="text-gray-600">/</span>
-                        <span class="text-white font-medium truncate max-w-[200px]">
+                    <nav class="hidden sm:flex items-center space-x-2 text-[10px] text-gray-400 uppercase tracking-widest min-w-0">
+                        <a href="{{ route('admin.dashboard') }}" class="hover:text-white transition-colors shrink-0">Admin</a>
+                        <span class="text-gray-600 shrink-0">/</span>
+                        <span class="text-white font-medium truncate max-w-[260px]">
                             {{ $title }}
                         </span>
                     </nav>
                 </div>
 
-                <div class="flex items-center gap-4">
+                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
                     <!-- Omnibar Search Button -->
-                    <button type="button" id="omnibar-trigger-btn" class="flex items-center gap-2 px-3 py-1.5 rounded border border-[rgba(220,220,220,.12)] bg-[rgba(255,255,255,.02)] text-xs text-gray-400 hover:text-white hover:border-gray-500 transition-colors" title="Buscar sección (Ctrl + K)">
+                    <button type="button" id="omnibar-trigger-btn" class="flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded border border-[rgba(220,220,220,.12)] bg-[rgba(255,255,255,.02)] text-xs text-gray-400 hover:text-white hover:border-gray-500 transition-colors" title="Buscar sección (Ctrl + K)">
                         <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"/></svg>
                         <span class="hidden md:inline">Buscar sección...</span>
                         <kbd class="hidden md:inline-flex px-1.5 py-0.5 text-[9px] bg-gray-800 border border-gray-700 rounded text-gray-500 font-sans font-normal leading-3">Ctrl+K</kbd>
@@ -593,19 +610,19 @@
                     <button
                         type="button"
                         @click="showHelp = true"
-                        class="flex items-center gap-2 px-3 py-1.5 rounded border border-[rgba(220,220,220,.12)] bg-[rgba(255,255,255,.02)] text-xs text-gray-400 hover:text-white hover:border-gray-500 transition-colors"
+                        class="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded border border-[rgba(220,220,220,.12)] bg-[rgba(255,255,255,.02)] text-xs text-gray-400 hover:text-white hover:border-gray-500 transition-colors"
                         title="Ver ayuda de esta sección"
                     >
                         <span>💡</span>
                         <span class="hidden sm:inline">Manual</span>
                     </button>
 
-                    <a href="{{ route('home') }}" class="lucille-button py-1.5 text-xs">{{ $admin['view_site'] }}</a>
+                    <a href="{{ route('home') }}" class="lucille-button py-1.5 px-3 text-xs whitespace-nowrap">{{ $admin['view_site'] }}</a>
                 </div>
             </header>
 
             <!-- Content Area -->
-            <main class="flex-1 p-6 md:p-8 max-w-6xl w-full mx-auto pb-16">
+            <main class="flex-1 min-w-0 w-full {{ $mainMaxWidthClass }} mx-auto px-4 py-5 sm:px-6 md:p-8 pb-16">
                 {{ $slot }}
             </main>
         </div>

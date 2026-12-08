@@ -1,5 +1,5 @@
 <x-layouts.admin title="Plantillas de invitación a bandas">
-    <div class="mx-auto max-w-7xl space-y-5 font-sans">
+    <div class="w-full space-y-5 font-sans">
         <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4">
             <div>
                 <div class="text-[11px] font-semibold uppercase tracking-wider text-[#c32720]">Contactos e invitaciones · Textos con variables</div>

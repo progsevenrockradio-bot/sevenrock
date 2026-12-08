@@ -67,7 +67,7 @@
                 });
             }
         }"
-        class="mx-auto max-w-6xl space-y-5 font-sans"
+        class="w-full space-y-5 font-sans"
     >
         {{-- Cabecera compacta y pestañas --}}
         <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4">
@@ -352,7 +352,7 @@
                                     @if ($submission->message)
                                         <details class="mt-1.5 text-[11px]">
                                             <summary class="cursor-pointer text-gray-400 hover:text-white">Ver nota de la banda</summary>
-                                            <p class="mt-1 max-w-xs rounded border border-white/5 bg-[#151518] p-2 text-gray-300 leading-relaxed">{{ $submission->message }}</p>
+                                            <p class="mt-1 max-w-md xl:max-w-lg rounded border border-white/5 bg-[#151518] p-2 text-gray-300 leading-relaxed">{{ $submission->message }}</p>
                                         </details>
                                     @endif
                                 </td>
@@ -374,7 +374,7 @@
                                     @endif
                                 </td>
                                 <td class="px-3 py-3.5">
-                                    <a href="mailto:{{ $submission->contact_email }}" class="text-gray-200 hover:text-white hover:underline break-all block max-w-[200px]">{{ $submission->contact_email }}</a>
+                                    <a href="mailto:{{ $submission->contact_email }}" class="text-gray-200 hover:text-white hover:underline break-all block max-w-[200px] xl:max-w-xs">{{ $submission->contact_email }}</a>
                                     @if ($submission->phone_number)
                                         <div class="mt-0.5 text-[11px] text-gray-400">{{ $submission->phone_number }}</div>
                                     @endif

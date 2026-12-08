@@ -1,5 +1,5 @@
 @php $admin = $themeAppearance['admin_texts']; @endphp
-<x-layouts.admin :title="'Detalle de Contrato - '.$themeSettings->site_name">
+<x-layouts.admin width="standard" :title="'Detalle de Contrato - '.$themeSettings->site_name">
     @if (session('success'))
         <div class="mb-6 border border-[#1e4d2b] bg-[rgba(16,64,30,.2)] px-4 py-3 text-sm text-[#b8e6c3]">
             {{ session('success') }}

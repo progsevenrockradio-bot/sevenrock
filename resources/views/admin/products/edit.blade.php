@@ -1,4 +1,4 @@
-<x-layouts.admin :title="($themeAppearance['admin_texts']['edit_product'] ?? 'Edit product').' - '.$themeSettings->site_name">
+<x-layouts.admin width="reading" :title="($themeAppearance['admin_texts']['edit_product'] ?? 'Edit product').' - '.$themeSettings->site_name">
     @php $admin = $themeAppearance['admin_texts']; @endphp
     <div class="mb-6">
         <h1 class="font-display text-3xl uppercase tracking-[.12em] text-[#dcdcdc]">{{ $admin['edit_product'] }}</h1>

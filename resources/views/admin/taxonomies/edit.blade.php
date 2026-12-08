@@ -1,4 +1,4 @@
-<x-layouts.admin :title="'Edit taxonomy - '.$themeSettings->site_name">
+<x-layouts.admin width="reading" :title="'Edit taxonomy - '.$themeSettings->site_name">
     @php $admin = $themeAppearance['admin_texts']; @endphp
 
     <div class="mb-6 flex items-center justify-between gap-4">

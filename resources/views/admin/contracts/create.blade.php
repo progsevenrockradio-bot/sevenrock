@@ -1,5 +1,5 @@
 @php $admin = $themeAppearance['admin_texts']; @endphp
-<x-layouts.admin :title="'Crear Contrato - '.$themeSettings->site_name">
+<x-layouts.admin width="reading" :title="'Crear Contrato - '.$themeSettings->site_name">
     @if ($errors->any())
         <div class="mb-6 border border-[#c32720]/20 bg-[#c32720]/5 px-4 py-3 text-sm text-[#ff7875]">
             <strong class="font-display uppercase tracking-[.08em] block mb-2">Se encontraron errores:</strong>

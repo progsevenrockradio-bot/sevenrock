@@ -129,7 +129,7 @@
                                     <div class="font-medium text-base-content">{{ data_get($link->metadata, 'provider_label', $link->provider) }}</div>
                                     <div class="text-[10px] text-base-content/70">{{ $link->capabilityLabel() }}</div>
                                 </td>
-                                <td class="py-3 pr-4 align-top max-w-xs font-mono text-[11px] break-all text-base-content/85">
+                                <td class="py-3 pr-4 align-top max-w-xs xl:max-w-md font-mono text-[11px] break-all text-base-content/85">
                                     {{ $link->redacted_url }}
                                 </td>
                                 <td class="py-3 pr-4 align-top whitespace-nowrap">
@@ -140,7 +140,7 @@
                                         Intentos: {{ $link->attempts }}/{{ $link->max_attempts }}
                                     </div>
                                 </td>
-                                <td class="py-3 pr-4 align-top max-w-sm text-[11px] text-base-content/85">
+                                <td class="py-3 pr-4 align-top max-w-sm xl:max-w-lg text-[11px] text-base-content/85">
                                     {{ $link->last_result_reason }}
                                     @if($link->detected_mime)
                                         <div class="text-[10px] text-success mt-1">

@@ -296,12 +296,12 @@
                         <tr class="hover:bg-white/[0.02] transition-colors align-top" x-data="{ showRevisions: false }">
                             {{-- Programa --}}
                             <td class="px-4 py-3.5 font-medium text-white">
-                                <div class="max-w-[180px] break-words">{{ $row['program_name'] }}</div>
+                                <div class="max-w-[180px] xl:max-w-xs break-words">{{ $row['program_name'] }}</div>
                             </td>
 
                             {{-- Episodio --}}
                             <td class="px-4 py-3.5">
-                                <div class="flex items-start gap-2 max-w-[260px]">
+                                <div class="flex items-start gap-2 max-w-[260px] xl:max-w-md">
                                     <span class="inline-flex shrink-0 items-center rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-mono text-gray-200">
                                         Ep. {{ $row['episode_number'] ?? 'S/N' }}
                                     </span>
@@ -328,7 +328,7 @@
                                         <div
                                             x-show="showRevisions"
                                             x-cloak
-                                            class="mt-2 rounded-lg border border-white/10 bg-[#15151a] p-2.5 text-[11px] text-gray-300 space-y-1.5 max-w-[240px]"
+                                            class="mt-2 rounded-lg border border-white/10 bg-[#15151a] p-2.5 text-[11px] text-gray-300 space-y-1.5 max-w-[240px] xl:max-w-sm"
                                         >
                                             <div class="font-semibold text-[10px] uppercase tracking-wider text-gray-400">
                                                 Revisiones disponibles

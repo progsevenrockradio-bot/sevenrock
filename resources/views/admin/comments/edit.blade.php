@@ -1,5 +1,5 @@
 @php $admin = $themeAppearance['admin_texts']; @endphp
-<x-layouts.admin :title="'Editar comentario - '.$themeSettings->site_name">
+<x-layouts.admin width="reading" :title="'Editar comentario - '.$themeSettings->site_name">
     @if (session('status'))
         <div class="mb-6 flex items-center justify-between rounded-xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-300">
             <span>{{ session('status') }}</span>

@@ -1,5 +1,5 @@
 @php $admin = $themeAppearance['admin_texts']; @endphp
-<x-layouts.admin :title="'Nuevo evento'.' - '.$themeSettings->site_name">
+<x-layouts.admin width="standard" :title="'Nuevo evento'.' - '.$themeSettings->site_name">
     <form action="{{ route('admin.events.store') }}" method="POST" enctype="multipart/form-data" class="space-y-6">
         @csrf
 

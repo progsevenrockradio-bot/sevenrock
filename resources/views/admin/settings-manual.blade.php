@@ -1,4 +1,4 @@
-<x-layouts.admin title="Manual de configuración - {{ $themeSettings->site_name ?? 'Seven Rock Radio' }}">
+<x-layouts.admin width="standard" title="Manual de configuración - {{ $themeSettings->site_name ?? 'Seven Rock Radio' }}">
     @php
         $admin = $themeAppearance['admin_texts'];
     @endphp

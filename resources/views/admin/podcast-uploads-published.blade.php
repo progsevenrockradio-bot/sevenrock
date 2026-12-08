@@ -1,4 +1,4 @@
-<x-layouts.admin :title="'Publicados - '.config('app.name')">
+<x-layouts.admin width="standard" :title="'Publicados - '.config('app.name')">
     <section class="border border-[#2b2b2b] bg-[linear-gradient(180deg,rgba(16,16,18,.96),rgba(12,12,13,.92))] p-8">
         <div class="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
             <div class="max-w-3xl">

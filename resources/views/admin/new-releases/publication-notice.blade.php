@@ -1,4 +1,4 @@
-<x-layouts.admin title="Vista previa del aviso al promotor">
+<x-layouts.admin width="reading" title="Vista previa del aviso al promotor">
     <h1 class="text-2xl font-semibold">Correo de publicación — vista previa</h1>
     <p>Para: <strong>{{ $recipient ?: 'Sin destinatario verificado: envío bloqueado' }}</strong></p>
     <p>Desde: {{ $sender }}</p>

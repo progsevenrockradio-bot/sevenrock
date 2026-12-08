@@ -46,7 +46,7 @@
                             <td class="px-5 py-4 text-xs font-mono text-gray-400">{{ $video->slug }}</td>
                             <td class="px-5 py-4 text-xs">
                                 @if ($video->youtube_url)
-                                    <a href="{{ $video->youtube_url }}" target="_blank" class="text-gray-300 hover:text-white hover:underline truncate max-w-xs block">
+                                    <a href="{{ $video->youtube_url }}" target="_blank" class="text-gray-300 hover:text-white hover:underline truncate max-w-xs xl:max-w-md block">
                                         {{ $video->youtube_url }}
                                     </a>
                                 @else

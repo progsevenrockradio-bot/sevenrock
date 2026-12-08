@@ -15,7 +15,7 @@
         $hasActiveFilters = filled($filters['search'] ?? '') || filled($filters['type'] ?? '');
     @endphp
 
-    <div class="mx-auto max-w-6xl space-y-5 font-sans">
+    <div class="w-full space-y-5 font-sans">
         {{-- Cabecera compacta --}}
         <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4">
             <div>
@@ -264,7 +264,7 @@
                                     </div>
 
                                     <div class="min-w-0">
-                                        <div class="font-semibold text-white truncate max-w-[260px]" title="{{ $item->title ?: $item->filename }}">
+                                        <div class="font-semibold text-white truncate max-w-[260px] xl:max-w-md" title="{{ $item->title ?: $item->filename }}">
                                             {{ $item->title ?: $item->filename }}
                                         </div>
                                         <div class="text-[11px] text-gray-400 flex items-center gap-2">
@@ -283,7 +283,7 @@
                                     <a href="{{ route('admin.talents.edit', $item->talent) }}" class="font-semibold text-white hover:text-[#c32720] transition-colors">
                                         {{ $item->talent->band_name }}
                                     </a>
-                                    <div class="text-[11px] text-gray-400 truncate max-w-[200px]">{{ $item->talent->email }}</div>
+                                    <div class="text-[11px] text-gray-400 truncate max-w-[200px] xl:max-w-xs">{{ $item->talent->email }}</div>
                                 @else
                                     <span class="text-gray-400">Sin banda asignada</span>
                                 @endif

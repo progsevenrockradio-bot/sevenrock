@@ -1,4 +1,4 @@
-<x-layouts.admin :title="'Manual de podcast uploads - '.$themeSettings->site_name">
+<x-layouts.admin width="standard" :title="'Manual de podcast uploads - '.$themeSettings->site_name">
     @php
         $admin = $themeAppearance['admin_texts'] ?? [];
     @endphp

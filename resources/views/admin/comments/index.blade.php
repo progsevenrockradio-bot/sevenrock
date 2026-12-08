@@ -53,7 +53,7 @@
                                     <div class="text-xs text-gray-400 mt-0.5">{{ $comment->author_email }}</div>
                                 @endif
                             </td>
-                            <td class="px-5 py-4 max-w-sm align-top">
+                            <td class="px-5 py-4 max-w-sm xl:max-w-xl align-top">
                                 <div class="text-xs text-gray-300 leading-relaxed line-clamp-3">
                                     {{ Str::limit($comment->content, 140) }}
                                 </div>

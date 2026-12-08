@@ -3,7 +3,7 @@
         $hasActiveFilters = trim((string) request('search')) !== '' || trim((string) request('status')) !== '';
     @endphp
 
-    <div class="mx-auto max-w-7xl space-y-5 font-sans">
+    <div class="w-full space-y-5 font-sans">
         {{-- Cabecera compacta --}}
         <header class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-white/10 pb-4">
             <div>
