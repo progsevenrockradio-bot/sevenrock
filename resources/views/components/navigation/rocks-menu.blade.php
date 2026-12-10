@@ -179,8 +179,8 @@
 <header
     x-data="rocksNav"
     x-init="init"
-    :class="sticky ? 'rocks-header-sticky' : 'rocks-header-top'"
-    class="inset-x-0 top-0 z-50 transition-all duration-300"
+    :class="{ 'rocks-header-sticky': sticky, 'rocks-header-top': !sticky }"
+    class="rocks-header-top inset-x-0 top-0 z-50 transition-all duration-300"
 >
     <div class="absolute inset-0 z-0 bg-[#121215] md:hidden border-b border-white/8" aria-hidden="true"></div>
     <div 
