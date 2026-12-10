@@ -1,20 +1,20 @@
 @push('styles')
 <style>
     @media (max-width: 767px), (pointer: coarse) {
-        html.press-form-in-view .back-to-top-button,
-        html.press-form-in-view button.fixed[aria-label="Escuchar en vivo"] { display: none !important; }
+        .back-to-top-button,
+        button.fixed[aria-label="Escuchar en vivo"] { display: none !important; }
     }
 </style>
 @endpush
 <section id="enviar-material" aria-labelledby="press-form-heading" class="mt-12 border-t border-base-300 pt-10 scroll-mt-28"
     x-data="{ stopWatching: null, init() { const observer = new IntersectionObserver(([entry]) => document.documentElement.classList.toggle('press-form-in-view', entry.isIntersecting)); observer.observe(this.$el); this.stopWatching = () => observer.disconnect(); }, destroy() { this.stopWatching?.(); document.documentElement.classList.remove('press-form-in-view'); } }">
     <h2 id="press-form-heading" class="font-display text-2xl font-semibold uppercase sm:text-3xl">Envía tu noticia <span class="text-primary">desde aquí</span></h2>
-    <p class="mt-4 max-w-[72ch] leading-relaxed text-base-content/80">Una novedad por envío. Revisaremos el material y prepararemos su redacción antes de publicarlo. Los documentos y enlaces privados son solo para el equipo editorial.</p>
+    <p class="mt-4 max-w-[72ch] leading-relaxed text-base-content/80">Una novedad por envío. El equipo editorial revisará el material y decidirá si lo publica; si lo hace, redactará su propio texto. Los archivos adjuntos y los enlaces privados son solo para el equipo editorial y no se publican.</p>
     @if(session('press_submission_received'))
         <div role="status" class="mt-6 rounded-[var(--radius-box)] border border-success bg-success/10 p-5 text-base-content">
             <p class="font-semibold">Material recibido y guardado.</p>
             <p class="mt-2 break-all">Tu referencia: {{ session('press_submission_received') }}.</p>
-            <p class="mt-2">Está pendiente de revisión editorial. El envío no garantiza publicación ni emisión.</p>
+            <p class="mt-2">Está pendiente de revisión editorial. El envío no garantiza publicación ni emisión. Si necesitas corregir algo, escríbenos con esta referencia.</p>
         </div>
     @endif
     @if(session('press_email_verified'))
@@ -62,18 +62,18 @@
                 </div>
                 <x-pn::input type="date" name="released_at" label="Fecha real del lanzamiento (si está confirmada)" :value="old('released_at')" :error="$errors->first('released_at')" />
             </div>
-            <x-pn::textarea name="body" label="La noticia y su contexto" hint="Indica los hechos confirmados, participantes y detalles musicales. Mínimo 80 caracteres. No incluyas contraseñas aquí." :rows="7" :maxlength="30000" :error="$errors->first('body')" required>{{ old('body') }}</x-pn::textarea>
+            <x-pn::textarea name="body" label="La noticia y su contexto" hint="Hechos confirmados, información musical verificable (temas, sello, fechas) y créditos. Para correcciones, indica qué dato cambia y cuál es el correcto. Mínimo 80 caracteres. No incluyas contraseñas." :rows="7" :maxlength="30000" :error="$errors->first('body')" required>{{ old('body') }}</x-pn::textarea>
             <div class="grid gap-5 sm:grid-cols-2">
-                <x-pn::textarea name="public_links" label="Enlaces públicos (opcional)" hint="Web oficial, YouTube, Spotify o redes. Uno por línea." :rows="4" :maxlength="5000">{{ old('public_links') }}</x-pn::textarea>
-                <x-pn::textarea name="private_links" label="Material privado de prensa (opcional)" hint="Dropbox, Drive u otros servicios. No publicaremos estos enlaces. No envíes contraseñas personales." :rows="4" :maxlength="5000">{{ old('private_links') }}</x-pn::textarea>
+                <x-pn::textarea name="public_links" label="Enlaces públicos (opcional)" hint="Web oficial, YouTube, Spotify o redes. Uno por línea. Son los únicos enlaces que podrían aparecer en la reseña." :rows="4" :maxlength="5000">{{ old('public_links') }}</x-pn::textarea>
+                <x-pn::textarea name="private_links" label="Material privado de prensa (opcional)" hint="Dropbox, Drive u otros servicios para que el equipo descargue audio o fotos en alta. Nunca se publican en la reseña. No envíes contraseñas personales." :rows="4" :maxlength="5000">{{ old('private_links') }}</x-pn::textarea>
             </div>
             <x-pn::input name="embargo" label="Embargo (opcional)" hint="Fecha, hora y zona horaria: indica hasta cuándo debemos esperar para publicarlo." :value="old('embargo')" maxlength="500" />
-            <x-pn::input name="original_publication" type="url" label="Enlace de la publicación que quieres corregir" hint="Obligatorio solo para correcciones. Explica en el texto qué dato cambia." :value="old('original_publication')" :error="$errors->first('original_publication')" maxlength="2000" />
+            <x-pn::input name="original_publication" type="url" label="Enlace de la publicación que quieres corregir" hint="Solo para fe de erratas de una noticia ya publicada en Seven Rock Radio. Para corregir un envío aún no publicado, escríbenos por correo con tu referencia." :value="old('original_publication')" :error="$errors->first('original_publication')" maxlength="2000" />
             <div class="border-t border-base-300 pt-6">
                 <label for="press-attachments" class="block font-semibold">Imágenes o documento de prensa (opcional)</label>
-                <p id="press-attachments-help" class="mt-2 text-sm leading-relaxed text-base-content/75">Hasta 3 archivos JPG, PNG, WebP o PDF; máximo 8 MB cada uno. Para audio y archivos grandes utiliza los enlaces privados.</p>
+                <p id="press-attachments-help" class="mt-2 text-sm leading-relaxed text-base-content/75">Hasta 3 archivos JPG, PNG, WebP o PDF; máximo 8 MB cada uno. Adjunta solo portadas o fotos que puedas ceder para uso promocional. El formulario no admite audio: para audio y archivos grandes utiliza el material privado de prensa.</p>
                 <input id="press-attachments" name="attachments[]" type="file" multiple accept="image/jpeg,image/png,image/webp,application/pdf" aria-describedby="press-attachments-help" class="mt-4 block w-full min-w-0 text-sm file:mr-3 file:rounded-[var(--radius-field)] file:border file:border-base-300 file:bg-base-200 file:px-3 file:py-2 file:text-base-content">
-                <div class="mt-5"><x-pn::input name="image_credit" label="Crédito de las imágenes (opcional)" :value="old('image_credit')" maxlength="500" /></div>
+                <div class="mt-5"><x-pn::input name="image_credit" label="Crédito de las imágenes (fotógrafo o diseñador, opcional)" :value="old('image_credit')" maxlength="500" /></div>
             </div>
             <div class="space-y-4 text-sm leading-relaxed">
                 <label class="flex items-start gap-3"><input name="image_permission" value="1" type="checkbox" required @checked(old('image_permission')) class="mt-1 shrink-0 accent-primary"><span>Estoy autorizado para enviar este material para su revisión y uso promocional. El envío de audio no concede automáticamente permisos de emisión.</span></label>
@@ -82,7 +82,7 @@
             @if(config('press_submissions.notifications_enabled'))
                 <p class="text-sm leading-relaxed text-base-content/75">Te enviaremos un correo para confirmar tu dirección y, si publicamos el material, otro con el enlace a nuestra web.</p>
             @else
-                <p class="text-sm leading-relaxed text-base-content/75">Los avisos por correo están en preparación. Guarda la referencia que aparecerá al completar tu envío.</p>
+                <p class="text-sm leading-relaxed text-base-content/75">Los avisos por correo están en preparación: no recibirás un correo automático. Guarda la referencia que aparecerá al completar tu envío.</p>
             @endif
             <x-button type="submit" size="lg" x-bind:disabled="sending"><span x-show="!sending">Enviar a revisión</span><span x-show="sending" x-cloak>Guardando material…</span></x-button>
         </fieldset>

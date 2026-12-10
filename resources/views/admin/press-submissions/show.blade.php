@@ -14,7 +14,7 @@
         @if(!empty($payload[$key]))<section class="mt-6"><h2 class="font-semibold">{{ $label }}</h2><p class="mt-2 whitespace-pre-wrap break-all">{{ $payload[$key] }}</p></section>@endif
     @endforeach
     <section class="mt-8 border-t border-base-300 pt-6"><h2 class="text-xl font-semibold">Archivos privados en R2</h2>
-        <ul class="mt-4 space-y-3">@forelse($submission->files as $index => $file)<li><a href="{{ route('admin.press-submissions.download', [$submission, $index]) }}" class="underline underline-offset-4">Descargar {{ $file['name'] }}</a> · {{ number_format($file['size'] / 1024) }} KB</li>@empty<li>No se adjuntaron archivos. El texto y el inventario están guardados en R2.</li>@endforelse</ul>
+        <ul class="mt-4 space-y-3">@forelse($submission->files as $index => $file)<li><a href="{{ route('admin.press-submissions.download', [$submission, $index]) }}" class="underline underline-offset-4">Descargar {{ $file['name'] }}</a> · {{ $file['size'] < 1024 ? $file['size'] . ' B (menos de 1 KB)' : number_format($file['size'] / 1024) . ' KB' }}</li>@empty<li>No se adjuntaron archivos. El texto y el inventario están guardados en R2.</li>@endforelse</ul>
     </section>
     <div class="mt-8 border-t border-base-300 pt-6">
         @if($submission->target)
