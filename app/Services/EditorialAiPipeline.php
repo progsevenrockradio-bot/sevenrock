@@ -109,7 +109,8 @@ class EditorialAiPipeline
         }
 
         // ── 3. DEDUPLICACIÓN CON DETECCIÓN PREVIA DE RECTIFICACIONES ───────────────
-        if (!$isRectification) {
+        $isControlledReprocess = !empty($emailData['reprocess_post_id']) && Post::whereKey((int) $emailData['reprocess_post_id'])->exists();
+        if (!$isRectification && !$isControlledReprocess) {
             $duplicateCheck = $this->checkDuplicates($contentHash, $normalizedSubject, $normalizedText);
             if ($duplicateCheck['is_duplicate']) {
                 Log::info("EditorialAiPipeline: Correo duplicado detectado. Omitiendo llamadas de IA redundantes.", [
@@ -139,20 +140,27 @@ class EditorialAiPipeline
 
         if ($maxCalls > 0 && $usageTracker->getCallsToday() >= $maxCalls) {
             Log::warning("EditorialAiPipeline: Límite diario de IA alcanzado ({$maxCalls}). Generando borrador seguro.");
-            return $this->buildFallbackResult($subject, $cleanBody, $sender, $messageId, $contentHash, "Límite diario de IA alcanzado ({$maxCalls})", 'limit_reached');
+            $fallback = $this->buildFallbackResult($subject, $cleanBody, $sender, $messageId, $contentHash, "LÃ­mite diario de IA alcanzado ({$maxCalls})", 'limit_reached');
+            $fallback['stage1_data'] = $emailData['cached_stage1'] ?? null;
+            return $fallback;
         }
 
         // ── 5. ETAPA 1: CLASIFICACIÓN Y EXTRACCIÓN ESTRUCTURADA ────────────────────
-        $stage1Prompt = AiPrompts::getClassificationExtractionPrompt($subject, $cleanTextForAi);
-        $stage1Schema = AiPrompts::getClassificationExtractionSchema();
+        $cachedStage1 = $emailData['cached_stage1'] ?? null;
+        if (is_array($cachedStage1) && isset($cachedStage1['content_type'])) {
+            $stage1Result = $cachedStage1;
+        } else {
+            $stage1Prompt = AiPrompts::getClassificationExtractionPrompt($subject, $cleanTextForAi);
+            $stage1Schema = AiPrompts::getClassificationExtractionSchema();
 
-        $stage1Result = $this->aiManager->generateStructured(
-            $stage1Prompt,
-            $stage1Schema,
-            'classification_extraction',
-            $messageId,
-            $contentHash
-        );
+            $stage1Result = $this->aiManager->generateStructured(
+                $stage1Prompt,
+                $stage1Schema,
+                'classification_extraction',
+                $messageId,
+                $contentHash
+            );
+        }
 
         if (!$stage1Result || !isset($stage1Result['content_type'])) {
             $err = $this->aiManager->lastError ?? 'Fallo en Etapa 1 de IA';
@@ -207,14 +215,15 @@ class EditorialAiPipeline
             $contentHash
         );
 
-        if (!$stage2Result || empty($stage2Result['content'])) {
-            Log::warning("EditorialAiPipeline: Falló la Etapa 2 de redacción. Utilizando hechos de Etapa 1 para borrador seguro.");
-            $stage2Result = [
-                'title'             => $facts['release_title'] ?? $subject,
-                'excerpt'           => Str::limit($cleanText, 160),
-                'content'           => $cleanBody,
-                'editorial_warning' => 'La redacción automática de Etapa 2 no estuvo disponible. Se conservan hechos de Etapa 1.',
-            ];
+        if (!$stage2Result || empty(trim((string) ($stage2Result['content'] ?? '')))) {
+            $err2 = $this->aiManager->lastError ?? 'Fallo en Etapa 2 de redacciÃ³n editorial';
+            Log::warning("EditorialAiPipeline: FallÃ³ la Etapa 2 de redacciÃ³n. Conservando original en circuito privado para reintento.", [
+                'message_id' => $messageId,
+                'error'      => $err2,
+            ]);
+            $fallback = $this->buildFallbackResult($subject, $cleanBody, $sender, $messageId, $contentHash, $err2, 'ai_failure');
+            $fallback['stage1_data'] = $stage1Result;
+            return $fallback;
         }
 
         // ── 7. VERIFICACIÓN DE CONSISTENCIA Y ANTI-ALUCINACIÓN ─────────────────────
@@ -238,13 +247,40 @@ class EditorialAiPipeline
             $stage2Result['content'] = $styledDraft['content'];
         }
 
-        // ── 8. VALIDACIÓN FINAL DE SEGURIDAD (FASE 3) ──────────────────────────────
+        // ── 8. VALIDACIÓN FINAL DE SEGURIDAD (FASE 3) EN ESPAÑOL E INGLÉS ────────
         $finalDraftContent = $stage2Result['content'];
         $safetyReport = $this->safetyValidator->validateEditorialSafety([
             'title'   => $stage2Result['title'] ?? $subject,
             'excerpt' => $stage2Result['excerpt'] ?? '',
             'content' => $finalDraftContent,
         ]);
+
+        $titleEnRaw = trim((string) ($stage2Result['title_en'] ?? ''));
+        $excerptEnRaw = trim((string) ($stage2Result['excerpt_en'] ?? ''));
+        $contentEnRaw = trim((string) ($stage2Result['content_en'] ?? ''));
+        if ($titleEnRaw !== '' || $contentEnRaw !== '') {
+            $styledEn = \App\Support\EditorialStyleGuide::sanitizeAndAuditDraft([
+                'title'   => $titleEnRaw,
+                'excerpt' => $excerptEnRaw,
+                'content' => $contentEnRaw,
+            ], $facts);
+            $stage2Result['title_en'] = $styledEn['title'] !== '' ? $styledEn['title'] : $titleEnRaw;
+            $stage2Result['excerpt_en'] = $styledEn['excerpt'] !== '' ? $styledEn['excerpt'] : $excerptEnRaw;
+            $stage2Result['content_en'] = $styledEn['content'] !== '' ? $styledEn['content'] : $contentEnRaw;
+
+            $safetyEn = $this->safetyValidator->validateEditorialSafety([
+                'title'   => $stage2Result['title_en'],
+                'excerpt' => $stage2Result['excerpt_en'],
+                'content' => $stage2Result['content_en'],
+            ]);
+            if (!empty($safetyEn['warnings'])) {
+                $safetyReport['warnings'] = array_values(array_unique(array_merge($safetyReport['warnings'] ?? [], $safetyEn['warnings'])));
+                $safetyReport['is_safe'] = ($safetyReport['is_safe'] ?? true) && ($safetyEn['is_safe'] ?? true);
+            }
+            if (!empty($styledEn['advisories'])) {
+                $styledDraft['advisories'] = array_values(array_unique(array_merge($styledDraft['advisories'] ?? [], $styledEn['advisories'])));
+            }
+        }
 
         $editorialWarning = $stage2Result['editorial_warning'] ?? null;
         if (!empty($styledDraft['advisories'])) {
@@ -275,6 +311,9 @@ class EditorialAiPipeline
                 'title'             => $stage2Result['title'] ?? $subject,
                 'excerpt'           => $stage2Result['excerpt'] ?? Str::limit($cleanText, 160),
                 'content'           => $finalDraftContent,
+                'title_en'          => isset($stage2Result['title_en']) ? trim((string) $stage2Result['title_en']) : null,
+                'excerpt_en'        => isset($stage2Result['excerpt_en']) ? trim((string) $stage2Result['excerpt_en']) : null,
+                'content_en'        => isset($stage2Result['content_en']) ? trim((string) $stage2Result['content_en']) : null,
                 'artist_name'       => $facts['artist_name'] ?? null,
                 'release_title'     => $facts['release_title'] ?? null,
                 'status'            => 'draft', // SIEMPRE BORRADOR EN FASE 4 Y 5
@@ -294,18 +333,20 @@ class EditorialAiPipeline
      */
     protected function checkDuplicates(string $contentHash, string $normalizedSubject, string $normalizedText): array
     {
-        // 1. Verificación por hash exacto en tabla de auditoría o posts recientes (últimos 30 días)
-        if (\Illuminate\Support\Facades\Schema::hasTable('ai_call_audits')) {
-            $existingAudit = AiCallAudit::where('content_hash', $contentHash)
-                ->where('status', 'success')
+        // 1. Verificación por hash exacto SOLO cuando exista un Post real guardado (no basta AiCallAudit)
+        if (\Illuminate\Support\Facades\Schema::hasTable('external_news_ingestions')) {
+            $savedIngestion = \App\Models\ExternalNewsIngestion::query()
+                ->where('normalized_content_hash', $contentHash)
+                ->whereNotNull('post_id')
+                ->whereHas('post')
                 ->where('created_at', '>=', now()->subDays(30))
                 ->first();
 
-            if ($existingAudit) {
+            if ($savedIngestion) {
                 return [
                     'is_duplicate'    => true,
-                    'reason'          => 'Hash exacto de contenido ya procesado en los últimos 30 días',
-                    'matched_post_id' => null,
+                    'reason'          => "Hash exacto de contenido ya guardado en Post #{$savedIngestion->post_id}",
+                    'matched_post_id' => $savedIngestion->post_id,
                 ];
             }
         }

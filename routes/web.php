@@ -14,6 +14,7 @@ use App\Http\Controllers\Admin\VideoController as AdminVideoController;
 use App\Http\Controllers\Admin\TalentAdminController as AdminTalentAdminController;
 use App\Http\Controllers\Admin\ThemeSettingsController as AdminThemeSettingsController;
 use App\Http\Controllers\Admin\AuditLogController as AdminAuditLogController;
+use App\Http\Controllers\Admin\EditorialSupervisorController as AdminEditorialSupervisorController;
 use App\Http\Controllers\Admin\PostTaxonomyController as AdminPostTaxonomyController;
 use App\Http\Controllers\Admin\PostController as AdminPostController;
 use App\Http\Controllers\Admin\CommentController as AdminCommentController;
@@ -206,6 +207,12 @@ Route::controller(\App\Http\Controllers\GuestProgramController::class)->prefix('
     Route::post('/{invitation}', 'update')->name('update');
 });
 
+// Enlace privado temporal para completar datos faltantes de un lanzamiento (sin requerir cuenta)
+Route::controller(\App\Http\Controllers\ReleaseCompletionController::class)->prefix('lanzamientos/completar')->name('release-completion.')->middleware(['signed', 'throttle:10,1'])->group(function (): void {
+    Route::get('/{token}', 'edit')->name('edit');
+    Route::post('/{token}', 'update')->name('update');
+});
+
 // Confirmación y aprobación editorial de episodios de podcast desde correo (enlace firmado + versión exacta + administrador autenticado).
 // El GET solo presenta la pantalla de confirmación; la aprobación se ejecuta exclusivamente mediante POST autenticado y autorizado como administrador.
 Route::middleware(['signed', 'auth', 'admin'])->prefix('podcast-editorial/{radioProgram}')->name('podcast-editorial.email.')->group(function (): void {
@@ -249,9 +256,9 @@ Route::prefix('conductores')->name('conductor.')->group(function (): void {
 // Rutas de restablecimiento de contraseña para el panel de administración.
 // Se conservan por compatibilidad con enlaces existentes.
 Route::get('/admin/forgot-password', [AdminAuthController::class, 'showLinkRequestForm'])->name('admin.password.request');
-Route::post('/admin/forgot-password', [AdminAuthController::class, 'sendResetLinkEmail'])->name('admin.password.email');
+Route::post('/admin/forgot-password', [AdminAuthController::class, 'sendResetLinkEmail'])->middleware('throttle:6,1')->name('admin.password.email');
 Route::get('/admin/reset-password/{token}', [AdminAuthController::class, 'showResetForm'])->name('admin.password.reset');
-Route::post('/admin/reset-password', [AdminAuthController::class, 'reset'])->name('admin.password.update');
+Route::post('/admin/reset-password', [AdminAuthController::class, 'reset'])->middleware('throttle:6,1')->name('admin.password.update');
 
 Route::prefix('admin')->name('admin.')->middleware('guest')->group(function (): void {
     Route::get('/login', [AdminAuthController::class, 'showLogin'])->name('login');
@@ -264,6 +271,10 @@ Route::middleware(['auth', 'admin'])->group(function (): void {
 });
 
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 'throttle:admin-actions'])->group(function (): void {
+    Route::get('/totp/setup', [\App\Http\Controllers\Admin\TotpController::class, 'showSetup'])->name('totp.setup');
+    Route::post('/totp/setup', [\App\Http\Controllers\Admin\TotpController::class, 'confirmSetup'])->middleware('throttle:6,1')->name('totp.setup.confirm');
+    Route::get('/totp/challenge', [\App\Http\Controllers\Admin\TotpController::class, 'showChallenge'])->name('totp.challenge');
+    Route::post('/totp/challenge', [\App\Http\Controllers\Admin\TotpController::class, 'verifyChallenge'])->middleware('throttle:6,1')->name('totp.challenge.verify');
     Route::get('/', [AdminDashboardController::class, 'index'])->name('dashboard');
 
     Route::controller(\App\Http\Controllers\Admin\AdminTrackSubmissionController::class)->prefix('submissions')->name('submissions.')->group(function (): void {
@@ -387,6 +398,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
         Route::post('/{newRelease}/reject', 'reject')->name('reject');
         Route::post('/{newRelease}/return-to-review', 'returnToReview')->name('return-to-review');
         Route::post('/{newRelease}/approve-broadcast', 'approveBroadcast')->name('approve-broadcast');
+        Route::post('/{newRelease}/request-missing-data', 'requestMissingData')->name('request-missing-data');
     });
 
     Route::controller(AdminThemeSettingsController::class)->prefix('settings')->name('settings.')->middleware('role:Super Admin')->group(function (): void {
@@ -399,6 +411,13 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'admin', 'audit', 't
 
     Route::controller(AdminAuditLogController::class)->prefix('audit-logs')->name('audit-logs.')->middleware('role:Super Admin')->group(function (): void {
         Route::get('/', 'index')->name('index');
+    });
+
+    Route::controller(AdminEditorialSupervisorController::class)->prefix('editorial-supervisor')->name('editorial-supervisor.')->group(function (): void {
+        Route::get('/', 'index')->name('index');
+        Route::post('/toggle', 'toggle')->name('toggle');
+        Route::post('/run', 'run')->name('run');
+        Route::post('/findings/{finding}/review', 'reviewFinding')->name('findings.review');
     });
 
     Route::controller(AdminPostTaxonomyController::class)->prefix('taxonomies')->name('taxonomies.')->group(function (): void {
@@ -680,13 +699,13 @@ Route::prefix('talentos')->name('talents.')->group(function (): void {
 
     Route::middleware('guest:talent')->group(function (): void {
         Route::get('/register', [TalentAuthController::class, 'showRegisterForm'])->name('register');
-        Route::post('/register', [TalentAuthController::class, 'register'])->name('register.store')->middleware([\App\Http\Middleware\PreventSpamWithHoneypot::class]);
+        Route::post('/register', [TalentAuthController::class, 'register'])->name('register.store')->middleware([\App\Http\Middleware\PreventSpamWithHoneypot::class, 'throttle:6,1']);
         Route::get('/login', [TalentAuthController::class, 'showLoginForm'])->name('login');
         Route::post('/login', [TalentAuthController::class, 'login'])->name('login.store')->middleware('throttle:login');
         Route::get('/forgot-password', [TalentAuthController::class, 'showForgotPasswordForm'])->name('password.request');
         Route::post('/forgot-password', [TalentAuthController::class, 'sendResetLinkEmail'])->name('password.email')->middleware('throttle:6,1');
         Route::get('/reset-password/{token}', [TalentAuthController::class, 'showResetPasswordForm'])->name('password.reset');
-        Route::post('/reset-password', [TalentAuthController::class, 'resetPassword'])->name('password.update');
+        Route::post('/reset-password', [TalentAuthController::class, 'resetPassword'])->middleware('throttle:6,1')->name('password.update');
     });
 
     Route::middleware(['talent'])->group(function (): void {
@@ -744,9 +763,9 @@ Route::get('/diagnose-media', [\App\Http\Controllers\MediaDiagnosticController::
 Route::prefix('afiliados')->name('afiliados.')->group(function (): void {
     Route::middleware('guest:web')->group(function (): void {
         Route::get('/registro', [AffiliateAuthController::class, 'showRegisterForm'])->name('register');
-        Route::post('/registro', [AffiliateAuthController::class, 'register'])->name('register.store')->middleware([\App\Http\Middleware\PreventSpamWithHoneypot::class]);
+        Route::post('/registro', [AffiliateAuthController::class, 'register'])->name('register.store')->middleware([\App\Http\Middleware\PreventSpamWithHoneypot::class, 'throttle:6,1']);
         Route::get('/login', [AffiliateAuthController::class, 'showLoginForm'])->name('login');
-        Route::post('/login', [AffiliateAuthController::class, 'login'])->name('login.store');
+        Route::post('/login', [AffiliateAuthController::class, 'login'])->middleware('throttle:login')->name('login.store');
     });
     Route::post('/logout', [AffiliateAuthController::class, 'logout'])->name('logout')->middleware('auth:web');
 });
@@ -755,7 +774,7 @@ Route::prefix('afiliados')->name('afiliados.')->group(function (): void {
 Route::prefix('agencias')->name('agency.')->group(function (): void {
     Route::middleware('guest:agency')->group(function (): void {
         Route::get('/login', [\App\Http\Controllers\Agency\AuthController::class, 'showLoginForm'])->name('login');
-        Route::post('/login', [\App\Http\Controllers\Agency\AuthController::class, 'login'])->name('login.store');
+        Route::post('/login', [\App\Http\Controllers\Agency\AuthController::class, 'login'])->middleware('throttle:login')->name('login.store');
     });
 
     Route::middleware('auth:agency')->group(function (): void {
@@ -854,3 +873,9 @@ if (app()->environment(['local', 'testing'])) {
 
 
 require __DIR__.'/press-submissions.php';
+
+require __DIR__.'/seo-legacy.php';
+
+require __DIR__.'/ai-providers.php';
+
+require __DIR__.'/radio-materials.php';

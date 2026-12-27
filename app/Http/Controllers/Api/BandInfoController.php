@@ -228,6 +228,10 @@ class BandInfoController extends Controller
         }
 
         $payload['lyrics'] = $lyrics;
+        $payload['social_links'] = app(\App\Support\BandLinkHealth::class)->filter((array) ($payload['social_links'] ?? []));
+        foreach (['summary', 'biography'] as $field) {
+            $payload[$field] = $this->formatSummaryText((string) ($payload[$field] ?? ''));
+        }
 
         return response()->json([
             'success' => true,
@@ -574,6 +578,8 @@ class BandInfoController extends Controller
         $text = html_entity_decode($text, ENT_QUOTES | ENT_HTML5, 'UTF-8');
         $text = str_replace(["\r\n", "\r"], "\n", $text);
         $text = trim(strip_tags($text));
+        $text = preg_replace('/\[(?:a|url)=[^\]]+\](.*?)\[\/(?:a|url)\]/isu', '$1', $text) ?? $text;
+        $text = preg_replace('/\[\/?(?:b|i|u|s|strong|em|quote|list|li|center|size|color|font)(?:=[^\]]*)?\]/iu', '', $text) ?? $text;
         
         // Remove Discogs artist links: [a=Artist Name] or [a=Artist Name (2)] -> Artist Name
         $text = preg_replace('/\[a=([^\]]+?)(\s+\(\d+\))?\]/u', '$1', $text) ?? $text;

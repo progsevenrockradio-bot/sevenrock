@@ -177,7 +177,7 @@ PROMPT;
 
         return <<<PROMPT
 Eres el redactor jefe y editor de noticias de Seven Rock Radio.
-Tu tarea es redactar una NOTICIA PERIODÍSTICA ORIGINAL en español, basada EXCLUSIVAMENTE en los hechos objetivos extraídos y verificados de la Etapa 1.
+Tu tarea es redactar DOS VERSIONES EDITORIALES COMPLETAS (EspaÃ±ol e InglÃ©s) de una NOTICIA PERIODÃSTICA ORIGINAL basada EXCLUSIVAMENTE en los hechos objetivos extraÃ­dos y verificados de la Etapa 1.
 
 {$isolation}
 
@@ -186,10 +186,16 @@ HECHOS VERIFICADOS DE LA ETAPA 1:
 
 {$houseGuide}
 
+REGLAS BILINGÃœES OBLIGATORIAS (ESPAÃ‘OL + ENGLISH):
+- Ambas versiones deben mantener exactamente los mismos hechos, nombres propios, fechas confirmadas y enlaces pÃºblicos verificados.
+- NO afirmes que hemos escuchado el disco ni emitas valoraciones musicales inventadas; atribuye a la banda o artista sus intenciones, posturas y descripciones.
+- ELIMINA saludos, eslÃ³ganes, firmas, direcciones postales o pies de boletÃ­n, publicidad de contrataciÃ³n, descuentos vencidos y logÃ­stica privada (Drive, Dropbox, WeTransfer, SoundCloud privado / "DO NOT PUBLISH").
+- Si una fecha es ambigua o carece de aÃ±o confirmado, omite el dato no confirmado sin inventar aÃ±o ni dÃ­a.
+- La versiÃ³n en inglÃ©s NO debe copiar el comunicado original; debe tener redacciÃ³n periodÃ­stica natural en inglÃ©s.
+
 ESTRUCTURA Y FORMATO:
-- Titular ("title"): propio, claro, concreto, con artista/banda y hecho principal.
-- Extracto ("excerpt"): 140 a 180 caracteres informativos, sin HTML ni eslóganes.
-- Cuerpo ("content"): desarrollo proporcional a los hechos reales confirmados (de 1 párrafo sólido a 3 párrafos limpios, sin relleno inventado ni notas privadas para prensa).
+- EspaÃ±ol: "title" (6-12 palabras), "excerpt" (140-180 caracteres sin HTML), "content" (1-3 pÃ¡rrafos limpios).
+- InglÃ©s: "title_en" (6-12 words), "excerpt_en" (140-180 characters without HTML), "content_en" (1-3 clean paragraphs).
 
 Devuelve la respuesta estrictamente en formato JSON utilizando el esquema establecido.
 PROMPT;
@@ -302,28 +308,39 @@ PROMPT;
             'properties' => [
                 'title' => [
                     'type' => 'STRING',
-                    'description' => 'Titular periodístico en español (6 a 12 palabras, concreto).'
+                    'description' => 'Titular periodÃ­stico en espaÃ±ol (6 a 12 palabras, concreto).'
                 ],
                 'excerpt' => [
                     'type' => 'STRING',
-                    'description' => 'Resumen de 150 a 180 caracteres.'
+                    'description' => 'Resumen en espaÃ±ol de 140 a 180 caracteres.'
                 ],
                 'content' => [
                     'type' => 'STRING',
-                    'description' => 'Texto completo de la noticia (2 o 3 párrafos en español, separados por doble salto de línea).'
+                    'description' => 'Texto completo de la noticia en espaÃ±ol (1 a 3 pÃ¡rrafos separados por doble salto de lÃ­nea).'
+                ],
+                'title_en' => [
+                    'type' => 'STRING',
+                    'description' => 'Concrete journalistic headline in English (6 to 12 words).'
+                ],
+                'excerpt_en' => [
+                    'type' => 'STRING',
+                    'description' => 'Summary in English (140 to 180 characters, plain text).'
+                ],
+                'content_en' => [
+                    'type' => 'STRING',
+                    'description' => 'Full news story in English (1 to 3 paragraphs separated by double newlines).'
                 ],
                 'editorial_warning' => [
                     'type' => 'STRING',
-                    'description' => 'Advertencia para el editor si faltan datos o se detectaron ambigüedades, o null si la información fue completa.'
+                    'description' => 'Advertencia para el editor si faltan datos o se detectaron ambigÃ¼edades, o null si la informaciÃ³n fue completa.'
                 ],
                 'suggested_tags' => [
                     'type' => 'ARRAY',
                     'items' => ['type' => 'STRING'],
-                    'description' => 'Etiquetas temáticas sugeridas.'
+                    'description' => 'Etiquetas temÃ¡ticas sugeridas.'
                 ]
             ],
             'required' => ['title', 'excerpt', 'content']
         ];
     }
 }
-

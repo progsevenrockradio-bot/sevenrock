@@ -67,7 +67,9 @@ class PostImageResolver
                 // Si la URL de fuente no tiene imagen o falló, se documenta el motivo y NO se inventa una falsa
                 $result['error_reason'] = $ogDetails['error_reason'] ?? 'Sin imagen utilizable en la fuente';
                 $result['source'] = 'source_url';
-                return $result;
+                if ($isDarkVader) {
+                    return $result;
+                }
             }
         }
 
@@ -448,6 +450,25 @@ class PostImageResolver
      */
     public function resolveFromOgImageWithDetails(string $url): array
     {
+        // Spotify's track pages may omit OG metadata for server clients. Its
+        // official oEmbed endpoint exposes the same release artwork publicly.
+        if (strtolower((string) parse_url($url, PHP_URL_HOST)) === 'open.spotify.com'
+            && preg_match('#^/(?:intl-[a-z]{2}/)?(?:track|album)/[A-Za-z0-9]+/?$#', (string) parse_url($url, PHP_URL_PATH))) {
+            try {
+                $response = Http::connectTimeout(5)->timeout(10)->withoutRedirecting()
+                    ->get('https://open.spotify.com/oembed', ['url' => $url]);
+                $thumbnail = $response->successful() ? $response->json('thumbnail_url') : null;
+                if (is_string($thumbnail) && parse_url($thumbnail, PHP_URL_SCHEME) === 'https'
+                    && in_array(strtolower((string) parse_url($thumbnail, PHP_URL_HOST)), ['i.scdn.co', 'o.scdn.co'], true)) {
+                    $hosted = $this->rehostExternalImage($thumbnail, 'spotify_oembed');
+                    if ($hosted) {
+                        return ['url' => $hosted, 'error_reason' => null];
+                    }
+                }
+            } catch (\Throwable) {
+                // Continue through normal source-image resolution.
+            }
+        }
         $headers = \App\Support\HttpBrowser::defaultHeaders();
 
         // 1. Intentar descargar el HTML de la fuente (con 1 reintento si falla la conexión)

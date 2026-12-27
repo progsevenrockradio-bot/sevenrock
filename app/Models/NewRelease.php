@@ -103,6 +103,9 @@ class NewRelease extends Model
         'rejection_reason',
         'reviewed_by',
         'reviewed_at',
+        'manual_approved_by',
+        'manual_approved_at',
+        'manual_approval_warnings',
         'received_at',
         'is_embargo_active',
         'embargo_until',
@@ -127,8 +130,11 @@ class NewRelease extends Model
             'released_at'        => 'date',
             'announced_at'       => 'date',
             'published_at'       => 'datetime',
-            'reviewed_at'        => 'datetime',
-            'review_generated_at'=> 'datetime',
+            'reviewed_at'              => 'datetime',
+            'manual_approved_by'       => 'integer',
+            'manual_approved_at'       => 'datetime',
+            'manual_approval_warnings' => 'array',
+            'review_generated_at'      => 'datetime',
             'received_at'        => 'datetime',
             'embargo_until'      => 'datetime',
             'is_active'          => 'boolean',
@@ -463,6 +469,52 @@ class NewRelease extends Model
     }
 
     /**
+     * Lista de advertencias editoriales y de documentación de permisos que pueden ser
+     * dispensadas explícitamente en una aprobación manual (sin incluir bloqueos duros
+     * de embargo o seguridad técnica).
+     *
+     * @return array<int, string>
+     */
+    public function editorialApprovalWarnings(): array
+    {
+        $warnings = array_map(
+            static fn (string $field): string => 'Falta: '.$field,
+            $this->missingFieldsSummary()
+        );
+
+        $bilingualReport = app(\App\Services\ReleaseIntake\ReleaseBilingualReviewGenerator::class)->validateBilingualReviews(
+            $this,
+            $this->description,
+            $this->description_en,
+            (string) ($this->proposal_summary ?? '')
+        );
+
+        if (! ($bilingualReport['valid'] ?? false)) {
+            $hasMissingEs = $this->cleanReviewEs() === '';
+            $hasMissingEn = $this->cleanReviewEn() === '';
+
+            foreach ((array) ($bilingualReport['issues'] ?? []) as $issue) {
+                $issueText = trim((string) $issue);
+                if ($issueText === '') {
+                    continue;
+                }
+
+                // Evitar duplicar el aviso cuando ya se indicó en missingFieldsSummary()
+                if ($hasMissingEs && str_contains($issueText, 'Falta una reseña válida en español')) {
+                    continue;
+                }
+                if ($hasMissingEn && str_contains($issueText, 'Falta una reseña válida en inglés')) {
+                    continue;
+                }
+
+                $warnings[] = $issueText;
+            }
+        }
+
+        return array_values(array_unique($warnings));
+    }
+
+    /**
      * Detecta posibles duplicados por Message-ID, artista+título normalizados o enlaces de origen.
      * Nunca fusiona automáticamente un single con un álbum del mismo nombre.
      *
@@ -536,6 +588,11 @@ class NewRelease extends Model
     public function reviewer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'reviewed_by');
+    }
+
+    public function manualApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'manual_approved_by');
     }
 
     /**
@@ -654,6 +711,89 @@ class NewRelease extends Model
     public function trackSubmission(): HasOne
     {
         return $this->hasOne(TrackSubmission::class, 'new_release_id');
+    }
+
+    public function dataRequests(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(ReleaseDataRequest::class, 'new_release_id');
+    }
+
+    /**
+     * Detecta los datos concretos faltantes o dudosos que se pueden solicitar al remitente
+     * (sin incluir reseñas editoriales ES/EN, que son responsabilidad de la radio,
+     * y sin pedir archivos o enlaces que ya existan y sean válidos).
+     *
+     * @param  array<int, string>  $fieldsToConfirm
+     * @return array<string, string>
+     */
+    public function missingDataForRequest(array $fieldsToConfirm = []): array
+    {
+        $missing = [];
+        $confirmSet = array_values(array_unique(array_merge(
+            $fieldsToConfirm,
+            (array) data_get($this->intake_metadata, 'fields_needing_confirmation', [])
+        )));
+
+        if (! $this->hasValidCoverImage()) {
+            $missing['cover_image'] = ReleaseDataRequest::FIELD_LABELS['cover_image'];
+        } elseif (in_array('cover_image', $confirmSet, true)) {
+            $missing['cover_image'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['cover_image'];
+        }
+
+        if (blank($this->cover_permission_credit)) {
+            $missing['cover_permission_credit'] = ReleaseDataRequest::FIELD_LABELS['cover_permission_credit'];
+        } elseif (in_array('cover_permission_credit', $confirmSet, true)) {
+            $missing['cover_permission_credit'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['cover_permission_credit'];
+        }
+
+        if ($this->released_at === null) {
+            $missing['released_at'] = ReleaseDataRequest::FIELD_LABELS['released_at'];
+        } elseif (in_array('released_at', $confirmSet, true)) {
+            $missing['released_at'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['released_at'];
+        }
+
+        if (blank($this->release_type)) {
+            $missing['release_type'] = ReleaseDataRequest::FIELD_LABELS['release_type'];
+        } elseif (in_array('release_type', $confirmSet, true)) {
+            $missing['release_type'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['release_type'];
+        }
+
+        // Detección de enlaces dudosos ya existentes (p. ej. repositorio privado o URL no canónica)
+        if (filled($this->official_url) && ReleasePublicContentPolicy::filterOfficialPublicUrl($this->official_url) === null) {
+            $missing['official_url'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['official_url'].' (el enlace actual no es válido o apunta a un repositorio privado)';
+        } elseif (in_array('official_url', $confirmSet, true)) {
+            $missing['official_url'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['official_url'];
+        }
+
+        if (filled($this->spotify_url) && app(\App\Services\ReleaseIntake\ReleaseSocialLinks::class)->normalize($this->spotify_url, 'spotify') === null) {
+            $missing['spotify_url'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['spotify_url'];
+        } elseif (in_array('spotify_url', $confirmSet, true)) {
+            $missing['spotify_url'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['spotify_url'];
+        }
+
+        if (filled($this->youtube_url) && app(\App\Services\ReleaseIntake\ReleaseSocialLinks::class)->normalize($this->youtube_url, 'youtube') === null) {
+            $missing['youtube_url'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['youtube_url'];
+        } elseif (in_array('youtube_url', $confirmSet, true)) {
+            $missing['youtube_url'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['youtube_url'];
+        }
+
+        $hasListeningLink = filled($this->official_public_url)
+            || filled($this->spotify_public_url)
+            || filled($this->youtube_public_url);
+
+        if (! $hasListeningLink) {
+            $missing['listening_links'] = ReleaseDataRequest::FIELD_LABELS['listening_links'];
+        } elseif (in_array('listening_links', $confirmSet, true)) {
+            $missing['listening_links'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['listening_links'];
+        }
+
+        if (blank($this->audio_path) && ! $hasListeningLink) {
+            $missing['audio_path'] = ReleaseDataRequest::FIELD_LABELS['audio_path'];
+        } elseif (in_array('audio_path', $confirmSet, true)) {
+            $missing['audio_path'] = 'Confirmar o corregir: '.ReleaseDataRequest::FIELD_LABELS['audio_path'];
+        }
+
+        return $missing;
     }
 
     public function sendPublishedNotification(): void

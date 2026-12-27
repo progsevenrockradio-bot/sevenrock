@@ -590,11 +590,11 @@
 
                 {{-- Listado scrollable de episodios: en escritorio ocupa flex-1 min-h-0 para alinearse exactamente al borde inferior de la carátula --}}
                 @if ($allEpisodesList !== [])
-                    <div class="custom-scrollbar max-h-[260px] divide-y divide-white/8 overflow-y-auto border-t border-b border-lucille-line/20 lg:max-h-none lg:min-h-0 lg:flex-1" role="list" aria-label="Últimos episodios de podcast">
+                    <div class="custom-scrollbar max-h-[260px] divide-y divide-white/8 overflow-y-auto border-t border-b border-lucille-line/20 lg:max-h-none lg:min-h-0 lg:flex-1" role="group" aria-label="Últimos episodios de podcast">
                         @foreach ($allEpisodesList as $episode)
                             <button
                                 type="button"
-                                role="listitem"
+                                
                                 class="lucille-flat-row flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent transition-colors"
                                 :class="isActiveEpisode(@js($episode)) ? 'lucille-flat-row--active' : ''"
                                 :aria-pressed="isActiveEpisode(@js($episode)) ? 'true' : 'false'"

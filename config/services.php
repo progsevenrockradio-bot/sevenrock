@@ -69,13 +69,20 @@ return [
 
     'openrouter' => [
         'api_key' => env('OPENROUTER_API_KEY'),
-        'model' => env('OPENROUTER_MODEL', 'google/gemini-2.5-flash'),
+        'model' => env('OPENROUTER_MODEL', 'openrouter/free'),
         'base_url' => env('OPENROUTER_BASE_URL', 'https://openrouter.ai/api/v1'),
     ],
 
+    'groq' => [
+        'api_key' => env('GROQ_API_KEY'),
+        'free_plan_confirmed' => (bool) env('GROQ_FREE_PLAN_CONFIRMED', false),
+        'model' => env('GROQ_MODEL', 'openai/gpt-oss-20b'),
+    ],
+
     'ai' => [
-        'provider_chain' => array_values(array_filter(explode(',', env('AI_PROVIDER_CHAIN', 'gemini,openrouter')))),
-        'timeout' => (int) env('AI_TIMEOUT', 45),
+        'free_only' => (bool) env('AI_FREE_ONLY', true),
+        'provider_chain' => array_values(array_filter(explode(',', env('AI_PROVIDER_CHAIN', 'openrouter,groq')))),
+        'timeout' => (int) env('AI_TIMEOUT', 60),
         'max_attempts' => (int) env('AI_MAX_ATTEMPTS', 3),
     ],
 
@@ -147,6 +154,11 @@ return [
         'expiry_alert_hours' => (int) env('EXTERNAL_PROGRAMS_EXPIRY_ALERT_HOURS', 24),
     ],
 
+    'radio_outreach' => [
+        'enabled' => (bool) env('RADIO_OUTREACH_MISSING_ENABLED', false),
+        'daily_limit' => (int) env('RADIO_OUTREACH_MISSING_DAILY_LIMIT', 2),
+    ],
+
     'press_materials' => [
         'enabled' => (bool) env('PRESS_MATERIALS_DOWNLOAD_ENABLED', false),
         // Debe apuntar exclusivamente a un bucket R2 con r2.dev y dominios personalizados desactivados.
@@ -162,6 +174,15 @@ return [
         'max_redirects' => (int) env('PRESS_MATERIALS_MAX_REDIRECTS', 5),
         'timeout_seconds' => (int) env('PRESS_MATERIALS_TIMEOUT_SECONDS', 30),
         'telegram_alerts_enabled' => (bool) env('PRESS_MATERIALS_TELEGRAM_ALERTS_ENABLED', false),
+    ],
+
+    'editorial_supervisor' => [
+        'enabled' => (bool) env('EDITORIAL_SUPERVISOR_ENABLED', false),
+        'max_per_round' => (int) env('EDITORIAL_SUPERVISOR_MAX_PER_ROUND', 20),
+        'daily_limit' => (int) env('EDITORIAL_SUPERVISOR_DAILY_LIMIT', 100),
+        'max_seconds' => (int) env('EDITORIAL_SUPERVISOR_MAX_SECONDS', 60),
+        'initial_window_hours' => (int) env('EDITORIAL_SUPERVISOR_INITIAL_WINDOW_HOURS', 48),
+        'max_retries' => (int) env('EDITORIAL_SUPERVISOR_MAX_RETRIES', 3),
     ],
 
 ];

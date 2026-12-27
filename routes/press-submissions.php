@@ -10,6 +10,7 @@ Route::get('/enviar-noticias/verificar/{submission}', [PressSubmissionController
 Route::prefix('admin/envios-prensa')->name('admin.press-submissions.')
     ->middleware(['auth', 'admin', 'audit', 'throttle:admin-actions'])->group(function (): void {
         Route::get('/', [PressSubmissionController::class, 'index'])->name('index');
+        Route::post('/ensayos', [PressSubmissionController::class, 'createTestFixture'])->name('test-fixtures.store');
         Route::get('/{submission}', [PressSubmissionController::class, 'show'])->name('show');
         Route::post('/{submission}/borrador', [PressSubmissionController::class, 'draft'])->name('draft');
         Route::get('/{submission}/archivo/{file}', [PressSubmissionController::class, 'download'])->whereNumber('file')->name('download');

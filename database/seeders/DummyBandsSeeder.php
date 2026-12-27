@@ -35,6 +35,7 @@ class DummyBandsSeeder extends Seeder
                     'name' => $name . ' Admin',
                     'password' => Hash::make('password123'),
                     'email_verified_at' => now(),
+                    'role' => 'user',
                 ]
             );
 

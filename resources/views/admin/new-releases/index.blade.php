@@ -17,6 +17,11 @@
             rejectModalOpen: false,
             rejectAction: '',
             rejectTitle: '',
+            manualApproveModalOpen: false,
+            manualApproveAction: '',
+            manualApproveTitle: '',
+            manualApproveArtist: '',
+            manualApproveWarnings: [],
 
             get allPageSelected() {
                 return this.pageIds.length > 0 && this.pageIds.every(id => this.selectedReleases.includes(id));
@@ -452,6 +457,7 @@
             @forelse ($newReleases as $release)
                 @php
                     $missing = $release->missingFieldsSummary();
+                    $approvalWarnings = $tab === 'pending_review' ? $release->editorialApprovalWarnings() : [];
                     $senderEmail = $release->source_sender_email ?: $release->author_email;
                     $canApproveBroadcast = $tab === 'published'
                         && $release->audio_path
@@ -515,10 +521,22 @@
                     {{-- Acciones principales en móvil --}}
                     <div class="flex flex-wrap items-center gap-2 pt-1">
                         @if ($tab === 'pending_review')
-                            <form action="{{ route('admin.new-releases.approve', $release) }}" method="POST" class="inline">
-                                @csrf
-                                <x-button type="submit" size="sm" color="success">Aprobar</x-button>
-                            </form>
+                            @if (count($approvalWarnings) > 0)
+                                <x-button
+                                    type="button"
+                                    size="sm"
+                                    color="warning"
+                                    appearance="soft"
+                                    x-on:click="manualApproveModalOpen = true; manualApproveAction = '{{ route('admin.new-releases.approve', $release) }}'; manualApproveTitle = @js($release->title); manualApproveArtist = @js($release->artist_name); manualApproveWarnings = @js($approvalWarnings)"
+                                >
+                                    Aprobar con advertencias
+                                </x-button>
+                            @else
+                                <form action="{{ route('admin.new-releases.approve', $release) }}" method="POST" class="inline">
+                                    @csrf
+                                    <x-button type="submit" size="sm" color="success">Aprobar</x-button>
+                                </form>
+                            @endif
                             <x-button
                                 type="button"
                                 size="sm"
@@ -588,6 +606,20 @@
                                 <div class="text-[11px] text-base-content/60">Revisado por {{ $release->reviewer->name }}</div>
                             @endif
 
+                            @if ($release->manual_approved_at)
+                                <div class="rounded-[var(--radius-field)] border border-warning/35 bg-warning/10 p-2 text-[11px] text-warning space-y-1">
+                                    <div class="font-semibold">Aprobación manual con advertencias ({{ $release->manual_approved_at->format('d/m/Y H:i') }})</div>
+                                    <div>Por: {{ $release->manualApprover?->name ?? $release->reviewer?->name ?? 'Administrador' }}</div>
+                                    @if (! empty($release->manual_approval_warnings))
+                                        <ul class="list-disc list-inside text-[10px]">
+                                            @foreach ($release->manual_approval_warnings as $acceptedWarning)
+                                                <li>{{ $acceptedWarning }}</li>
+                                            @endforeach
+                                        </ul>
+                                    @endif
+                                </div>
+                            @endif
+
                             <div class="flex flex-wrap items-center gap-2 pt-1 border-t border-base-300">
                                 @if ($canApproveBroadcast)
                                     <form action="{{ route('admin.new-releases.approve-broadcast', $release) }}" method="POST" class="inline">
@@ -634,6 +666,7 @@
                         @forelse ($newReleases as $release)
                             @php
                                 $missing = $release->missingFieldsSummary();
+                                $approvalWarnings = $tab === 'pending_review' ? $release->editorialApprovalWarnings() : [];
                                 $senderEmail = $release->source_sender_email ?: $release->author_email;
                                 $canApproveBroadcast = $tab === 'published'
                                     && $release->audio_path
@@ -759,15 +792,51 @@
                                     @if ($release->reviewer)
                                         <div class="text-[10px] text-base-content/55">Revisado por {{ $release->reviewer->name }}</div>
                                     @endif
+
+                                    @if ($release->manual_approved_at)
+                                        <details class="rounded-[var(--radius-field)] border border-warning/35 bg-warning/10 px-2 py-1 text-[10px] text-warning">
+                                            <summary class="cursor-pointer font-semibold">
+                                                ⚠️ Aprobado con advertencias ({{ $release->manual_approved_at->format('d/m/Y H:i') }})
+                                            </summary>
+                                            <div class="mt-1 pt-1 border-t border-warning/25 space-y-1">
+                                                <div>Por: {{ $release->manualApprover?->name ?? $release->reviewer?->name ?? 'Administrador' }}</div>
+                                                @if (! empty($release->manual_approval_warnings))
+                                                    <ul class="list-disc list-inside space-y-0.5">
+                                                        @foreach ($release->manual_approval_warnings as $acceptedWarning)
+                                                            <li>{{ $acceptedWarning }}</li>
+                                                        @endforeach
+                                                    </ul>
+                                                @endif
+                                            </div>
+                                        </details>
+                                    @endif
+
+                                    @if ($release->incident_reason)
+                                        <div class="text-[10px] text-base-content/60 break-words">
+                                            Incidencia: {{ Str::limit($release->incident_reason, 90) }}
+                                        </div>
+                                    @endif
                                 </td>
 
                                 <td class="px-3.5 py-3.5 pr-4 text-right whitespace-nowrap">
                                     <div class="inline-flex items-center justify-end gap-1.5">
                                         @if ($tab === 'pending_review')
-                                            <form action="{{ route('admin.new-releases.approve', $release) }}" method="POST" class="inline-flex">
-                                                @csrf
-                                                <x-button type="submit" size="sm" color="success" appearance="soft">Aprobar</x-button>
-                                            </form>
+                                            @if (count($approvalWarnings) > 0)
+                                                <x-button
+                                                    type="button"
+                                                    size="sm"
+                                                    color="warning"
+                                                    appearance="soft"
+                                                    x-on:click="manualApproveModalOpen = true; manualApproveAction = '{{ route('admin.new-releases.approve', $release) }}'; manualApproveTitle = @js($release->title); manualApproveArtist = @js($release->artist_name); manualApproveWarnings = @js($approvalWarnings)"
+                                                >
+                                                    Aprobar con advertencias
+                                                </x-button>
+                                            @else
+                                                <form action="{{ route('admin.new-releases.approve', $release) }}" method="POST" class="inline-flex">
+                                                    @csrf
+                                                    <x-button type="submit" size="sm" color="success" appearance="soft">Aprobar</x-button>
+                                                </form>
+                                            @endif
                                             <x-button
                                                 type="button"
                                                 size="sm"
@@ -814,6 +883,56 @@
         @if ($newReleases->hasPages())
             <div class="mt-4">{{ $newReleases->links() }}</div>
         @endif
+
+        {{-- Modal de aprobación manual con advertencias --}}
+        <div
+            x-show="manualApproveModalOpen"
+            x-cloak
+            class="fixed inset-0 z-50 flex items-center justify-center bg-base-100/80 backdrop-blur-sm p-4"
+            @keydown.escape.window="manualApproveModalOpen = false"
+        >
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="manual-approve-modal-title"
+                class="w-full max-w-lg rounded-[var(--radius-box)] border border-warning/40 bg-base-100 p-6 shadow-2xl space-y-4"
+                @click.outside="manualApproveModalOpen = false"
+            >
+                <div class="flex items-start justify-between gap-3 border-b border-base-300 pb-3">
+                    <div>
+                        <h3 id="manual-approve-modal-title" class="font-display text-lg uppercase tracking-wider text-base-content">
+                            Aprobación manual con advertencias
+                        </h3>
+                        <p class="mt-1 text-xs text-base-content/75">
+                            <strong class="text-base-content" x-text="manualApproveTitle"></strong>
+                            <span class="text-base-content/60"> — </span>
+                            <span x-text="manualApproveArtist"></span>
+                        </p>
+                    </div>
+                    <button type="button" @click="manualApproveModalOpen = false" class="text-base-content/70 hover:text-base-content text-sm cursor-pointer">✕</button>
+                </div>
+
+                <div class="rounded-[var(--radius-field)] border border-warning/35 bg-warning/10 p-3.5 space-y-2 text-xs text-warning">
+                    <div class="font-semibold uppercase tracking-wider text-[11px]">Faltantes editoriales o de permisos detectados:</div>
+                    <ul class="list-disc list-inside space-y-1 text-base-content/90">
+                        <template x-for="(warningItem, idx) in manualApproveWarnings" :key="'manual-warn-' + idx">
+                            <li x-text="warningItem"></li>
+                        </template>
+                    </ul>
+                </div>
+
+                <p class="text-xs text-base-content/75 leading-relaxed">
+                    Al confirmar, aceptas publicar este lanzamiento tal como está. Se registrará tu usuario, la fecha y estas advertencias aceptadas, sin marcar como verificados los requisitos dispensados ni borrar incidencias ajenas. Si una reseña no existe o queda vacía tras sanearla, no se mostrará ninguna pestaña vacía ni texto inventado en la ficha pública.
+                </p>
+
+                <form :action="manualApproveAction" method="POST" class="flex items-center justify-end gap-2 pt-2 border-t border-base-300">
+                    @csrf
+                    <input type="hidden" name="accept_editorial_warnings" value="1">
+                    <x-button type="button" size="sm" appearance="base-200" color="neutral" x-on:click="manualApproveModalOpen = false">Cancelar</x-button>
+                    <x-button type="submit" size="sm" color="warning">Confirmar y publicar con advertencias</x-button>
+                </form>
+            </div>
+        </div>
 
         {{-- Modal de rechazo con motivo --}}
         <div x-show="rejectModalOpen" x-cloak class="fixed inset-0 z-50 flex items-center justify-center bg-base-100/80 backdrop-blur-sm p-4" @keydown.escape.window="rejectModalOpen = false">

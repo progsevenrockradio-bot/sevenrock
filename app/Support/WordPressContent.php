@@ -31,6 +31,38 @@ final class WordPressContent
     }
 
     /**
+     * The article title already supplies the page H1. Preserve imported content
+     * in storage and demote its H1 elements only in the public article output.
+     * All blocks still pass through the existing sanitization pipeline first.
+     *
+     * @return array<int, string>
+     */
+    public static function toArticleBlocks(mixed $content): array
+    {
+        return array_map(
+            static fn (string $html): string => self::repairBareContactLinks(preg_replace('/<(\/?)h1(?=[\s>])/i', '<$1h2', $html) ?? $html),
+            self::toRenderableBlocks($content)
+        );
+    }
+
+    private static function repairBareContactLinks(string $html): string
+    {
+        return preg_replace_callback('/(<a\b[^>]*?\shref\s*=\s*)(["\'])(.*?)\2/is', static function (array $match): string {
+            $href = html_entity_decode($match[3], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $href = preg_replace('/^[\s\x{00a0}]+|[\s\x{00a0}]+$/u', '', $href) ?? $href;
+            if (filter_var($href, FILTER_VALIDATE_EMAIL)) {
+                $href = 'mailto:'.$href;
+            } elseif (str_starts_with(strtolower($href), 'www.') && filter_var('https://'.$href, FILTER_VALIDATE_URL)) {
+                $href = 'https://'.$href;
+            } else {
+                return $match[0];
+            }
+
+            return $match[1].$match[2].e($href).$match[2];
+        }, $html) ?? $html;
+    }
+
+    /**
      * Determines whether a block contains genuine editorial content rather than
      * raw email boilerplate (DOCTYPE, <html>/<head>/<body> envelopes, layout tables, or tracking beacons).
      */
@@ -136,6 +168,13 @@ final class WordPressContent
 
         if ($content === '') {
             return [];
+        }
+
+        if (str_starts_with($content, '[') || str_starts_with($content, '{')) {
+            $decoded = json_decode($content, true);
+            if (is_array($decoded)) {
+                return $decoded;
+            }
         }
 
         return preg_split('/\R{2,}/', $content) ?: [];

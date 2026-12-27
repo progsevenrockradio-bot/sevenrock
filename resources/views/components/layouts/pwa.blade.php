@@ -1,3 +1,13 @@
+@props([
+    'title' => 'Seven Rock Radio',
+    'description' => 'Tu radio de rock online. Noticias, podcasts, artistas y señal en vivo.',
+    'canonical' => null,
+    'ogImage' => null,
+])
+@php
+    $pwaCanonical = explode('?', (string) ($canonical ?? url()->current()))[0];
+    $pwaCanonical = \App\Support\PublicMediaUrl::normalize($pwaCanonical) ?? $pwaCanonical;
+@endphp
 <!DOCTYPE html>
 <html lang="es" class="h-full">
 <head>
@@ -14,6 +24,8 @@
     <title>{{ $title ?? 'Seven Rock Radio' }}</title>
     <meta name="description" content="{{ $description ?? 'Tu radio de rock online. Noticias, podcasts, artistas y señal en vivo.' }}">
 
+    <link rel="canonical" href="{{ $pwaCanonical }}">
+
     {{-- PWA: tema e instalación --}}
     <meta name="theme-color" content="#DC2626">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -27,8 +39,23 @@
         $logoUrl = $themeSettings->logo_url ?? asset('assets/lucille/logo.png');
         $logoUrl = \App\Support\PublicMediaUrl::normalize($logoUrl) ?? $logoUrl;
         $brandFontUrl = $themeSettings->google_fonts_url ?? 'https://fonts.googleapis.com/css2?family=Rock+Salt&display=swap';
+        $pwaOgImage = \App\Support\PublicMediaUrl::normalize($ogImage ?: $logoUrl) ?? ($ogImage ?: $logoUrl);
+        $pwaSchema = ['@context' => 'https://schema.org', '@type' => 'RadioStation', 'name' => 'Seven Rock Radio', 'url' => config('app.url'), 'logo' => $logoUrl, 'description' => $description, 'genre' => ['Rock', 'Metal', 'Hard Rock']];
     @endphp
     
+    <meta property="og:site_name" content="Seven Rock Radio">
+    <meta property="og:title" content="{{ $title }}">
+    <meta property="og:description" content="{{ $description }}">
+    <meta property="og:url" content="{{ $pwaCanonical }}">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="es_ES">
+    <meta property="og:image" content="{{ $pwaOgImage }}">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{ $title }}">
+    <meta name="twitter:description" content="{{ $description }}">
+    <meta name="twitter:image" content="{{ $pwaOgImage }}">
+    <script type="application/ld+json">{!! json_encode($pwaSchema, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) !!}</script>
+
     <link rel="icon" type="image/png" href="{{ $logoUrl }}">
     <link rel="apple-touch-icon" href="{{ $logoUrl }}">
 
@@ -326,7 +353,7 @@
     <header id="pwa-header">
         {{-- Logo --}}
         <a href="/app" class="flex items-center pwa-nav-link" data-href="/app">
-            <img src="{{ $logoUrl }}" alt="Seven Rock Radio" class="h-10 w-auto object-contain" style="height: 40px; width: auto;" loading="lazy">
+            <img src="{{ \App\Support\PublicImageVariants::forDisplay($logoUrl) }}" alt="Seven Rock Radio" class="h-10 w-auto object-contain" style="height: 40px; width: auto;" loading="lazy">
             <span class="pwa-brand-container">
                 <span class="pwa-brand-word pwa-word-seven">Seven</span>
                 <span class="pwa-brand-word pwa-word-rock">Rock</span>

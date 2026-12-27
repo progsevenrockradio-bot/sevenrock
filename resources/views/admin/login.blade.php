@@ -30,6 +30,7 @@
                     <input type="checkbox" name="remember" value="1" class="h-4 w-4 border border-[#2b2b2b] bg-transparent">
                     {{ $themeAppearance['admin_texts']['remember_me'] }}
                 </label>
+                <x-turnstile-widget action="admin_login" />
                 <div class="flex items-center justify-between gap-4">
                     <button type="submit" class="lucille-button-solid">{{ $themeAppearance['admin_texts']['login_button'] }}</button>
                     <a href="{{ route('admin.password.request') }}" class="text-xs text-[#9a9a9a] transition hover:text-lucille-accent">

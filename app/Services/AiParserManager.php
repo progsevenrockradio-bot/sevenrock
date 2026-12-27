@@ -19,8 +19,21 @@ class AiParserManager
         $settings = ThemeSetting::current();
         $dbChainStr = $settings->ai_provider_chain ?? '';
         $configChain = config('services.ai.provider_chain', ['gemini', 'openrouter']);
+        $freeOnly = (bool) config('services.ai.free_only', true);
+        if ($freeOnly) {
+            $configChain = ['openrouter', 'groq'];
+        }
         
-        $chain = $dbChainStr ? explode(',', $dbChainStr) : $configChain;
+        $chain = array_values(array_unique(array_filter(array_map(
+            static fn ($value): string => strtolower(trim((string) $value)),
+            $dbChainStr ? explode(',', $dbChainStr) : $configChain
+        ))));
+        if ($freeOnly) {
+            $chain = array_values(array_intersect($chain, ['openrouter', 'groq']));
+            if ($chain === []) {
+                $chain = ['openrouter', 'groq'];
+            }
+        }
         
         if ($chain !== $configChain) {
             Log::info("AiParserManager: Cadena efectiva (" . implode(',', $chain) . ") difiere de la config (" . implode(',', $configChain) . ")");
@@ -29,6 +42,14 @@ class AiParserManager
         $fallbackEnabled = (bool) ($settings->ai_fallback_enabled ?? true);
         if (!$fallbackEnabled && count($chain) > 1) {
             $chain = [$chain[0]];
+        }
+        if ($fallbackEnabled) {
+            foreach ($configChain as $fallback) {
+                $fallback = strtolower(trim((string) $fallback));
+                if (! in_array($fallback, $chain, true) && $this->getApiKey($fallback)) {
+                    $chain[] = $fallback;
+                }
+            }
         }
         
         return $chain;
@@ -97,7 +118,22 @@ class AiParserManager
                 continue;
             }
 
+            $model = method_exists($driver, 'resolveModel') ? $driver->resolveModel() : 'default';
+            if ($provider === 'openrouter' && config('services.ai.free_only', true)
+                && $model !== 'openrouter/free' && !str_ends_with($model, ':free')) {
+                $errors[] = 'openrouter: paid_model_blocked';
+                continue;
+            }
+            if (app(AiProviderCooldown::class)->blocked($provider, $model)) {
+                $errors[] = "{$provider}: rate_limit_cooldown_active";
+                continue;
+            }
+
             // Registrar llamada en contador diario
+            if (! $this->withinDailyBudget()) {
+                $errors[] = 'daily_limit_reached';
+                break;
+            }
             app(\App\Services\AiUsageTracker::class)->incrementCall($provider);
 
             $result = $driver->generateStructured($prompt, $schema, $apiKey);
@@ -118,7 +154,7 @@ class AiParserManager
                     'completion_tokens' => $telemetry['completion_tokens'] ?? null,
                     'total_tokens'      => $telemetry['total_tokens'] ?? null,
                     'usage_source'      => $telemetry['usage_source'] ?? 'estimated',
-                    'estimated_cost_eur'=> \App\Models\AiCallAudit::calculateEstimatedCost(
+                    'estimated_cost_eur'=> config('services.ai.free_only', true) ? 0.0 : \App\Models\AiCallAudit::calculateEstimatedCost(
                         $provider,
                         $telemetry['model'] ?? 'unknown',
                         (int) ($telemetry['prompt_tokens'] ?? 0),
@@ -131,6 +167,7 @@ class AiParserManager
                 return $result;
             } else {
                 $err = $driver->lastError ?? 'unknown_error';
+                app(AiProviderCooldown::class)->recordFailure($provider, $model, $err);
                 $errors[] = "{$provider}: {$err}";
                 Log::warning("AiParserManager: Proveedor {$provider} falló en generateStructured.", ['error' => $err]);
 
@@ -192,11 +229,26 @@ class AiParserManager
                 continue;
             }
 
+            $model = method_exists($parser, 'resolveModel') ? $parser->resolveModel() : 'default';
+            if ($provider === 'openrouter' && config('services.ai.free_only', true)
+                && $model !== 'openrouter/free' && !str_ends_with($model, ':free')) {
+                $errors[] = 'openrouter: paid_model_blocked';
+                continue;
+            }
+            if (app(AiProviderCooldown::class)->blocked($provider, $model)) {
+                $errors[] = "{$provider}: rate_limit_cooldown_active";
+                continue;
+            }
+
             // The parser methods take the API key as the last argument
             $callArgs = $args;
             $callArgs[] = $apiKey;
 
             // Incrementar contador de llamadas antes de realizar la petición HTTP
+            if (! $this->withinDailyBudget()) {
+                $errors[] = 'daily_limit_reached';
+                break;
+            }
             app(\App\Services\AiUsageTracker::class)->incrementCall($provider);
 
             $result = call_user_func_array([$parser, $method], $callArgs);
@@ -206,6 +258,7 @@ class AiParserManager
                 return $result;
             } else {
                 $error = $parser->lastError ?? 'unknown_error';
+                app(AiProviderCooldown::class)->recordFailure($provider, $model, $error);
                 $errors[] = "{$provider}: {$error}";
                 Log::warning("AiParserManager: Proveedor {$provider} falló.", ['error' => $error]);
             }
@@ -257,6 +310,9 @@ class AiParserManager
     protected function getApiKey(string $provider): ?string
     {
         $settings = ThemeSetting::current();
+        if ($provider === 'groq') {
+            return AiProviderCredential::keyForGroq() ?: null;
+        }
         
         if ($provider === 'gemini') {
             return ($settings->gemini_api_key ?? null) ?: config('services.gemini.api_key');
@@ -271,6 +327,9 @@ class AiParserManager
 
     protected function resolveDriver(string $provider): ?ContentParserInterface
     {
+        if ($provider === 'groq') {
+            return app(GroqContentParser::class);
+        }
         if ($provider === 'gemini') {
             return app(GeminiContentParser::class);
         }
@@ -280,5 +339,11 @@ class AiParserManager
         }
 
         return null;
+    }
+
+    protected function withinDailyBudget(): bool
+    {
+        $limit = (int) (ThemeSetting::current()->ai_daily_max_calls ?? 0);
+        return $limit <= 0 || app(AiUsageTracker::class)->getCallsToday() < $limit;
     }
 }

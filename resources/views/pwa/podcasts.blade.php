@@ -3,7 +3,7 @@
     Layout: layouts.pwa
     Datos: $programs (Collection), $episodes (array)
 --}}
-<x-layouts.pwa title="Podcasts — Seven Rock Radio">
+<x-layouts.pwa title="Podcasts — Seven Rock Radio" description="Escucha los pódcast de Seven Rock Radio. Encuentra tus programas de rock y metal, descubre episodios recientes y vuelve a escuchar tus favoritos.">
 
 <div class="min-h-screen pb-4" style="background: #121212;" x-data="{
     search: '',
@@ -71,9 +71,9 @@
                 {{-- Info --}}
                 <div class="flex-1 min-w-0">
                     <span class="text-[10px] text-red-400 font-bold uppercase tracking-widest">Destacado</span>
-                    <h3 class="font-display text-base font-bold text-white leading-snug mt-0.5 line-clamp-2">
+                    <h2 class="font-display text-base font-bold text-white leading-snug mt-0.5 line-clamp-2">
                         {{ $featured['title'] ?? 'Episodio destacado' }}
-                    </h3>
+                    </h2>
                     <p class="text-xs text-gray-400 mt-1">{{ $featured['program'] ?? '' }}</p>
 
                     {{-- Botón play --}}
@@ -100,7 +100,7 @@
                     </svg>
                 </div>
                 <div>
-                    <h3 class="font-display font-bold text-white text-sm">Seven Rock en tu Móvil</h3>
+                    <h2 class="font-display font-bold text-white text-sm">Seven Rock en tu Móvil</h2>
                     <p class="text-xs text-gray-400 mt-0.5">Instala la App oficial</p>
                 </div>
             </div>
@@ -234,7 +234,10 @@
                 {{-- Favorito + Play --}}
                 <div class="flex items-center gap-1.5 shrink-0">
                     {{-- Botón corazón favorito --}}
-                    <button @click.stop="$store.favorites.toggle({{ Js::from($epData) }})"
+                    <button type="button" @click.stop="$store.favorites.toggle({{ Js::from($epData) }})"
+                            aria-label="Guardar en favoritos: {{ $epData['title'] }}"
+                            :aria-label="($store.favorites.has({{ Js::from($epData['id']) }}) ? 'Quitar de favoritos: ' : 'Guardar en favoritos: ') + {{ Js::from($epData['title']) }}"
+                            :aria-pressed="$store.favorites.has({{ Js::from($epData['id']) }}).toString()"
                             class="w-7 h-7 flex items-center justify-center transition-colors"
                             :class="$store.favorites.has('{{ $epData['id'] }}') ? 'text-red-500' : 'text-gray-500 hover:text-red-400'">
                         <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">

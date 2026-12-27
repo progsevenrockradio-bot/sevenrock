@@ -8,12 +8,14 @@ use App\Http\Controllers\Controller;
 use App\Mail\NewReleasePublishedMail;
 use App\Models\NewRelease;
 use App\Models\RadioArtist;
+use App\Models\ReleaseDataRequest;
 use App\Models\ReleaseIntakeSender;
 use App\Models\ReleaseIntakeSetting;
 use App\Services\EmailSafetyValidator;
 use App\Services\FileUploadService;
 use App\Services\NewReleaseBroadcastApprover;
 use App\Services\ReleaseIntake\ReleaseBilingualReviewGenerator;
+use App\Services\ReleaseIntake\ReleaseDataRequestService;
 use App\Services\ReleaseIntake\ReleasePromoterNotice;
 use App\Services\ReleaseIntake\ReleaseSocialLinks;
 use App\Services\ReleaseIntake\ReleaseTelegramDigest;
@@ -24,6 +26,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -58,7 +61,7 @@ class NewReleaseController extends Controller
         }
 
         $query = $this->applyTabScope(
-            NewRelease::query()->with(['radioArtist', 'reviewer:id,name']),
+            NewRelease::query()->with(['radioArtist', 'reviewer:id,name', 'manualApprover:id,name']),
             $tab
         );
 
@@ -240,7 +243,7 @@ class NewReleaseController extends Controller
 
     public function edit(NewRelease $newRelease): View
     {
-        $newRelease->loadMissing('reviewer:id,name');
+        $newRelease->loadMissing(['reviewer:id,name', 'manualApprover:id,name']);
 
         return view('admin.new-releases.edit', [
             'newRelease' => $newRelease,
@@ -314,13 +317,30 @@ class NewReleaseController extends Controller
     /**
      * Aprobación y publicación manual desde la bandeja de revisión.
      * Pasa por validaciones de seguridad editorial, embargo y permisos.
+     * Si el administrador acepta explícitamente las advertencias editoriales
+     * (`accept_editorial_warnings=1`), se dispensan los faltantes editoriales
+     * o de documentación de permisos dejando registro de auditoría, sin
+     * desactivar embargo, retenciones de seguridad ni saneado técnico.
      */
     public function approve(Request $request, NewRelease $newRelease): RedirectResponse
     {
+        $acceptWarnings = $request->boolean('accept_editorial_warnings', false);
+
         try {
-            return DB::transaction(function () use ($newRelease): RedirectResponse {
+            return DB::transaction(function () use ($newRelease, $acceptWarnings): RedirectResponse {
                 /** @var NewRelease $locked */
                 $locked = NewRelease::query()->lockForUpdate()->findOrFail($newRelease->id);
+
+                // Idempotencia: si ya está aprobado y publicado sin retención, no duplicar ni repetir avisos.
+                if (
+                    $locked->is_active
+                    && $locked->effectiveReviewStatus() === NewRelease::REVIEW_PUBLISHED
+                    && ! $locked->hasSecurityHold()
+                ) {
+                    return redirect()
+                        ->route('admin.new-releases.index', ['tab' => 'published'])
+                        ->with('status', "El lanzamiento «{$locked->title}» ya estaba aprobado y publicado; no se realizaron cambios ni se repitieron avisos.");
+                }
 
                 $this->validateReleaseEditorialRestrictions($locked, [
                     'title' => $locked->title,
@@ -329,19 +349,63 @@ class NewReleaseController extends Controller
                     'released_at' => $locked->released_at,
                     'is_embargo_active' => $locked->is_embargo_active,
                     'embargo_until' => $locked->embargo_until,
-                ], allowClearingNeedsReview: true, requireBilingualReview: true);
+                ], allowClearingNeedsReview: true, requireBilingualReview: ! $acceptWarnings);
 
-                $locked->forceFill([
+                $warnings = $acceptWarnings ? $locked->editorialApprovalWarnings() : [];
+                $now = now();
+
+                $attributes = [
                     'is_active' => true,
                     'show_in_feed' => true,
                     'review_status' => NewRelease::REVIEW_PUBLISHED,
-                    'published_at' => $locked->published_at ?? now(),
-                    'security_status' => 'passed',
-                    'incident_reason' => null,
+                    'published_at' => $locked->published_at ?? $now,
                     'rejection_reason' => null,
                     'reviewed_by' => Auth::id(),
-                    'reviewed_at' => now(),
-                ])->save();
+                    'reviewed_at' => $now,
+                ];
+
+                if (in_array((string) $locked->security_status, ['', 'needs_review', 'held_embargo'], true)) {
+                    $attributes['security_status'] = 'passed';
+                }
+
+                if (! $acceptWarnings && $locked->incident_reason === 'Propuesta recibida por correo pendiente de revisión editorial y verificación de derechos.') {
+                    $attributes['incident_reason'] = null;
+                }
+
+                if ($acceptWarnings && $warnings !== []) {
+                    $adminId = Auth::id();
+                    $hasAuditColumns = Schema::hasColumn($locked->getTable(), 'manual_approved_by')
+                        && Schema::hasColumn($locked->getTable(), 'manual_approved_at')
+                        && Schema::hasColumn($locked->getTable(), 'manual_approval_warnings');
+
+                    if (! $hasAuditColumns || $adminId === null) {
+                        throw ValidationException::withMessages([
+                            'is_active' => 'Aprobación manual bloqueada: no es posible registrar la auditoría obligatoria (administrador, fecha y advertencias aceptadas).',
+                        ]);
+                    }
+
+                    $attributes['manual_approved_by'] = $adminId;
+                    $attributes['manual_approved_at'] = $now;
+                    $attributes['manual_approval_warnings'] = $warnings;
+                }
+
+                $locked->forceFill($attributes)->save();
+
+                if ($acceptWarnings && $warnings !== []) {
+                    Log::info('NewReleaseController: aprobación manual con advertencias aceptadas.', [
+                        'new_release_id' => $locked->id,
+                        'admin_id' => Auth::id(),
+                        'admin_name' => Auth::user()?->name,
+                        'warnings' => $warnings,
+                        'manual_approved_at' => $now->toIso8601String(),
+                    ]);
+
+                    $count = count($warnings);
+
+                    return redirect()
+                        ->route('admin.new-releases.index', ['tab' => 'published'])
+                        ->with('status', "Lanzamiento «{$locked->title}» aprobado manualmente con {$count} advertencia(s) aceptada(s) y publicado en SevenRock.");
+                }
 
                 return redirect()
                     ->route('admin.new-releases.index', ['tab' => 'published'])
@@ -502,6 +566,28 @@ class NewReleaseController extends Controller
             ->with($ok ? 'status' : 'error', $outcome['message']);
     }
 
+    public function requestMissingData(Request $request, NewRelease $newRelease, ReleaseDataRequestService $service): RedirectResponse
+    {
+        $validated = $request->validate([
+            'confirm_fields' => ['nullable', 'array'],
+            'confirm_fields.*' => ['string', Rule::in(ReleaseDataRequest::CONFIRMABLE_FIELDS)],
+        ]);
+
+        $confirmFields = array_values(array_unique((array) ($validated['confirm_fields'] ?? [])));
+
+        $outcome = $service->sendRequest($newRelease, Auth::id(), 14, false, $confirmFields);
+
+        if (! ($outcome['ok'] ?? false)) {
+            return redirect()
+                ->route('admin.new-releases.edit', $newRelease)
+                ->with('error', $outcome['message'] ?? 'No se pudo enviar la solicitud de datos faltantes.');
+        }
+
+        return redirect()
+            ->route('admin.new-releases.edit', $newRelease)
+            ->with('status', "Solicitud personalizada enviada a {$outcome['recipient']} (Ref. {$outcome['request']->request_code}).");
+    }
+
     /**
      * Aplica restricciones de seguridad, embargo y contenido editorial antes de activar/aprobar.
      *
@@ -575,6 +661,21 @@ class NewReleaseController extends Controller
             throw ValidationException::withMessages([
                 'description' => "Activación rechazada por motivos de seguridad editorial: {$violations}",
             ]);
+        }
+
+        if (trim($descriptionEn) !== '') {
+            $safetyReportEn = $validator->validateEditorialSafety([
+                'title' => $title,
+                'excerpt' => '',
+                'content' => $descriptionEn,
+            ]);
+
+            if (! $safetyReportEn['is_safe']) {
+                $violationsEn = implode('; ', $safetyReportEn['violations']);
+                throw ValidationException::withMessages([
+                    'description_en' => "Activación rechazada por motivos de seguridad editorial (English): {$violationsEn}",
+                ]);
+            }
         }
 
         if ($requireBilingualReview) {

@@ -40,6 +40,7 @@
                     </label>
                     <a href="{{ route('talents.password.request') }}" class="text-xs text-[var(--lucille-accent)] hover:underline">¿Olvidaste tu contraseña?</a>
                 </div>
+                <x-turnstile-widget action="talent_login" />
                 <div class="flex flex-col sm:flex-row gap-3">
                     <button type="submit" class="lucille-button-solid w-full sm:w-auto text-center">Entrar</button>
                     <a href="{{ route('talents.register') }}" class="lucille-button w-full sm:w-auto text-center">Crear cuenta</a>

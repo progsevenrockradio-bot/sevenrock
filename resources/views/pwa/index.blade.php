@@ -3,9 +3,10 @@
     Layout: layouts.pwa (standalone PWA)
     Datos: $posts, $episodes, $artists, $newReleases
 --}}
-<x-layouts.pwa title="Inicio — Seven Rock Radio">
+<x-layouts.pwa title="Inicio — Seven Rock Radio" description="Escucha Seven Rock Radio en vivo y descubre las últimas noticias de rock y metal, programas, pódcast y nuevos lanzamientos.">
 
 <div class="min-h-screen" style="background: #121212;">
+    <h1 class="sr-only">Seven Rock Radio: radio en vivo, noticias y pódcast</h1>
 
     {{-- ═══════════════════════════════════════════════
          HERO: BANNER "EN VIVO AHORA"

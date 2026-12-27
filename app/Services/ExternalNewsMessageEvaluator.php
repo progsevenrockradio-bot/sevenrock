@@ -103,7 +103,7 @@ class ExternalNewsMessageEvaluator
         $senderEmail = strtolower(trim((string) ($context['sender_email'] ?? '')));
         $senderName = trim((string) ($context['sender_name'] ?? ''));
         $subject = trim((string) ($context['subject'] ?? ''));
-        $cleanText = trim((string) ($context['clean_text'] ?? ''));
+        $cleanText = $this->stripQuotedReply(trim((string) ($context['clean_text'] ?? '')));
         $combined = trim($subject . "\n" . $cleanText);
         $source = $context['source'] ?? null;
         $isAuthorized = (bool) ($context['is_authorized_source'] ?? false);
@@ -189,6 +189,18 @@ class ExternalNewsMessageEvaluator
             }
         }
 
+        // 1b. Correos administrativos/bienvenida de software o cuentas ajenos a la música (p. ej. "Welcome to Vivaldi!")
+        if (! $this->hasMusicalNewsSignals($combined) && preg_match('/\b(?:welcome\s+to\s+(?:vivaldi|your\s+new\s+account)|vivaldi\s+browser|verify\s+your\s+email|confirm\s+your\s+account|activate\s+your\s+account|getting\s+started\s+with\s+your\s+account|thanks?\s+for\s+(?:signing\s+up|creating\s+an\s+account))\b/iu', $combined)) {
+            return $this->reject(
+                'spam_technical',
+                'discard',
+                $senderType,
+                'discarded',
+                'Correo administrativo o de bienvenida de software/cuenta ajeno a la música.',
+                'Descartar de la bandeja musical sin crear noticia ni buscar portada.'
+            );
+        }
+
         // 2. Propuestas comerciales / entregas de programas ajenas al circuito de noticias
         foreach (self::COMMERCIAL_PITCH_PATTERNS as $pattern) {
             if (preg_match($pattern, $combined)) {
@@ -217,6 +229,18 @@ class ExternalNewsMessageEvaluator
             }
         }
 
+        // 3b. Consultas sobre formato o vía de envío musical sin comunicado noticioso
+        if ($this->looksLikeSubmissionInquiry($subject, $cleanText)) {
+            return $this->reject(
+                'submission_inquiry',
+                'hold',
+                $senderType,
+                'needs_review',
+                'Consulta sobre formato o vía de envío musical sin comunicado noticioso publicable.',
+                'Responder manualmente si procede; no procesar como noticia ni reintentar con IA.'
+            );
+        }
+
         // 4. Conversaciones / respuestas sueltas sin cuerpo noticioso
         if ($this->looksLikeCasualReply($subject, $cleanText)) {
             return $this->reject(
@@ -234,11 +258,15 @@ class ExternalNewsMessageEvaluator
 
         // 6. Extracción heurística de artista y novedad para bandas nuevas y avisos
         $entities = $this->extractBandAndRelease($subject, $cleanText, $senderName);
+        $isBandPresentation = $this->hasBandPresentationSignals($combined);
         $bandName = $entities['band_name'];
+        if ($bandName === null && $isBandPresentation && preg_match('/(?:presentaci[\x{00F3}o]n\s+de\s+|somos\s+)([A-Z0-9][\p{L}0-9\s&\'.-]{1,45}?)(?:\s+(?:desde|en|una\s+banda|un\s+grupo)|[,.!]|$)/iu', $subject . "\n" . $cleanText, $bm)) {
+            $bandName = trim($bm[1]);
+        }
         $releaseTitle = $entities['release_title'];
 
         // 7. Evaluar pertinencia musical y legitimidad por mensaje
-        $hasMusicalSignals = $this->hasMusicalNewsSignals($combined);
+        $hasMusicalSignals = $this->hasMusicalNewsSignals($combined) || $isBandPresentation;
         $hasUsableText = mb_strlen($cleanText) >= 55;
 
         if (! $hasMusicalSignals || ! $hasUsableText) {
@@ -410,10 +438,19 @@ class ExternalNewsMessageEvaluator
         $audioCandidate = null;
         $videoCandidate = null;
         $readCandidate = null;
+        $bandcampCandidate = null;
 
         foreach ($urls as $url) {
             $lower = strtolower($url);
-            if (str_contains($lower, 'unsubscribe') || preg_match('/\.(?:jpg|jpeg|png|webp|gif|svg|avif)(?:\?|$)/i', $lower)) {
+            $rawHost = strtolower((string) parse_url($url, PHP_URL_HOST));
+            if (
+                str_contains($lower, 'unsubscribe')
+                || preg_match('/\.(?:jpg|jpeg|png|webp|gif|svg|avif|css|js)(?:\?|$)/i', $lower)
+                || in_array($rawHost, ['www.w3.org', 'w3.org', 'schema.org', 'www.schema.org', 'purl.org'], true)
+                || str_contains($lower, 'sendgrid.net/wf/click')
+                || str_contains($lower, 'list-manage.com/track')
+                || str_contains($lower, 'mailchi.mp/')
+            ) {
                 continue;
             }
 
@@ -428,11 +465,21 @@ class ExternalNewsMessageEvaluator
 
             if ($status === 'verified_public' || $status === 'unverified_public') {
                 $host = strtolower((string) parse_url($unwrapped, PHP_URL_HOST));
+                if (in_array($host, ['www.w3.org', 'w3.org', 'schema.org', 'www.schema.org', 'purl.org'], true)) {
+                    continue;
+                }
                 $approvedUrls[] = $unwrapped;
+
+                if ($host === 'bandcamp.com' || str_ends_with($host, '.bandcamp.com')) {
+                    if ($bandcampCandidate === null) {
+                        $bandcampCandidate = ['url' => $unwrapped, 'label' => BandNewsBrief::LABEL_LISTEN];
+                    }
+                    continue;
+                }
 
                 if ($videoCandidate === null && (str_contains($host, 'youtube.com') || str_contains($host, 'youtu.be') || str_contains($host, 'vimeo.com'))) {
                     $videoCandidate = ['url' => $unwrapped, 'label' => BandNewsBrief::LABEL_VIDEO];
-                } elseif ($audioCandidate === null && preg_match('/(?:spotify\.com|bandcamp\.com|soundcloud\.com|music\.apple\.com|deezer\.com|tidal\.com|music\.youtube\.com)/i', $host)) {
+                } elseif ($audioCandidate === null && preg_match('/(?:spotify\.com|soundcloud\.com|music\.apple\.com|deezer\.com|tidal\.com|music\.youtube\.com)/i', $host)) {
                     $audioCandidate = ['url' => $unwrapped, 'label' => BandNewsBrief::LABEL_LISTEN];
                 } elseif ($readCandidate === null && ! str_contains($host, 'sevenrockradio.com')) {
                     $readCandidate = ['url' => $unwrapped, 'label' => BandNewsBrief::LABEL_READ];
@@ -440,7 +487,8 @@ class ExternalNewsMessageEvaluator
             }
         }
 
-        $primaryLink = $audioCandidate ?? $videoCandidate ?? $readCandidate;
+        // Bandcamp is strictly a last resort when no official site, YouTube, Spotify, or public alternative exists.
+        $primaryLink = $audioCandidate ?? $videoCandidate ?? $readCandidate ?? $bandcampCandidate;
 
         return [
             'primary_link'   => $primaryLink,
@@ -449,11 +497,6 @@ class ExternalNewsMessageEvaluator
         ];
     }
 
-    /**
-     * Extrae nombre de banda y título de lanzamiento de asunto y cuerpo sin inventar datos.
-     *
-     * @return array{band_name: ?string, release_title: ?string}
-     */
     public function extractBandAndRelease(string $subject, string $cleanText, ?string $senderName = null): array
     {
         $cleanSubject = preg_replace('/^(?:(?:press\s+release|nota\s+de\s+prensa|comunicado|nuevo\s+single|new\s+single|re|fwd)\s*[:\-–—]\s*)+/iu', '', trim($subject)) ?? trim($subject);
@@ -575,5 +618,70 @@ class ExternalNewsMessageEvaluator
             'security_status'       => $securityStatus,
         ];
     }
-}
 
+    /**
+     * Detecta consultas directas preguntando cómo o en qué formato enviar música,
+     * sin rechazar notas de prensa legítimas que incluyan preguntas o datos de contacto.
+     */
+    protected function looksLikeSubmissionInquiry(string $subject, string $cleanText): bool
+    {
+        if (mb_strlen($cleanText) > 900) {
+            return false;
+        }
+
+        if (preg_match('/\b(?:lanza|estrena|publica|presenta\s+su\s+nuevo|nuevo\s+(?:sencillo|single|\x{00E1}lbum|album|ep|disco|videoclip)|new\s+(?:single|album|ep|video|release)|out\s+now|press\s+release|nota\s+de\s+prensa|gira|tour\s+dates|disponible\s+en\s+(?:plataformas|spotify|bandcamp))\b/iu', $subject . ' ' . $cleanText)) {
+            return false;
+        }
+
+        $combined = $subject . "\n" . $cleanText;
+
+        return (bool) preg_match('/(?:qu[e\x{00E9}]\s+formato\s+(?:prefieren|aceptan|usan|admiten)|v[i\x{00ED}]a\s+de\s+env[i\x{00ED}]o\s+(?:gratuita|para\s+emisora)|c[o\x{00F3}]mo\s+(?:puedo|podemos)\s+enviar(?:les|os)?\s+(?:m[u\x{00FA}]sica|un\s+tema|una\s+canci[o\x{00F3}]n)|d[o\x{00F3}]nde\s+(?:enviar|mandar)\s+(?:m[u\x{00FA}]sica|material|demos?)|how\s+(?:can|do)\s+(?:i|we)\s+submit\s+(?:music|a\s+track)|which\s+format\s+do\s+you\s+prefer|submission\s+guidelines\s+for\s+airplay)/iu', $combined);
+    }
+
+    /**
+     * Elimina bloques citados de respuestas anteriores (p. ej. "El ... escribió:", "On ... wrote:",
+     * "-----Original Message-----" o líneas "> ") para que una respuesta de agradecimiento no
+     * recicle el comunicado citado como si fuera otra noticia.
+     */
+    protected function stripQuotedReply(string $text): string
+    {
+        if ($text === '') {
+            return '';
+        }
+
+        $splitPatterns = [
+            '/\r?\nOn\s+.{5,120}\bwrote:\s*\r?\n/iu',
+            '/\r?\nEl\s+.{5,120}\bescribi[\x{00F3}o]:\s*\r?\n/iu',
+            '/\r?\n-{3,}\s*(?:Original Message|Mensaje original)\s*-{3,}/iu',
+            '/\r?\n(?:From|De):\s+[^\r\n]+\r?\n(?:Sent|Enviado|Date|Fecha):\s+/iu',
+        ];
+        foreach ($splitPatterns as $pat) {
+            $parts = preg_split($pat, $text, 2);
+            if (is_array($parts) && count($parts) === 2 && trim($parts[0]) !== '') {
+                $text = trim($parts[0]);
+            }
+        }
+
+        $lines = preg_split('/\r?\n/', $text) ?: [];
+        $kept = [];
+        foreach ($lines as $line) {
+            if (preg_match('/^\s*>/', $line)) {
+                continue;
+            }
+            $kept[] = $line;
+        }
+
+        return trim(implode("\n", $kept));
+    }
+
+    /**
+     * Reconoce presentaciones editoriales de bandas independientes aunque no anuncien un estreno concreto.
+     */
+    protected function hasBandPresentationSignals(string $text): bool
+    {
+        $hasBandContext = (bool) preg_match('/\b(?:somos\s+(?:una\s+banda|un\s+(?:d[\x{00FA}u]o|grupo|proyecto))|banda\s+de\s+(?:rock|hard\s+rock|metal|punk|indie|alternativ|prog|blues)|we\s+are\s+(?:a\s+)?(?:rock|metal|punk|indie|alternative)\s+band|presentamos\s+(?:nuestro\s+proyecto|la\s+banda)|biograf[\x{00ED}i]a|formaci[\x{00F3}o]n|nuestro\s+sonido)\b/iu', $text);
+        $hasLinksOrBio = mb_strlen($text) >= 120 && (bool) preg_match('#https?://|spotify|youtube|bandcamp|instagram|soundcloud|presskit|epk#iu', $text);
+
+        return $hasBandContext && $hasLinksOrBio;
+    }
+}

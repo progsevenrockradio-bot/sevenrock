@@ -3,7 +3,7 @@
     Layout: layouts.pwa
     Datos: $artists (Collection), $newReleases (Collection)
 --}}
-<x-layouts.pwa title="Mi Música — Seven Rock Radio">
+<x-layouts.pwa title="Mi Música — Seven Rock Radio" description="Explora artistas y nuevos lanzamientos de rock y metal en la biblioteca musical de Seven Rock Radio.">
 
 <div class="min-h-screen pb-4" style="background: #121212;">
 
@@ -123,7 +123,9 @@
 
         <div class="space-y-2 px-4">
             @foreach($newReleases as $release)
-            @php($pwaCover = $release->publicCardImageUrl())
+            @php
+                $pwaCover = $release->publicCardImageUrl();
+            @endphp
             <div class="pwa-card flex items-center gap-3 p-3 cursor-pointer group"
                  @click="playSong({{ Js::from([
                      'src'    => $release->audio_path ?? '',

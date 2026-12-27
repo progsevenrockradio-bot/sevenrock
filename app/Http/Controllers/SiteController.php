@@ -200,31 +200,7 @@ class SiteController extends Controller
                     });
                 }
 
-                $candidates = $query
-                    ->orderByDesc('published_at')
-                    ->orderByDesc('id')
-                    ->take(15)
-                    ->get();
-
-                $selected = collect();
-                $seenKeys = [];
-
-                foreach ($candidates as $post) {
-                    $storyKey = Post::normalizedStoryKey($post);
-                    if ($storyKey !== '' && isset($seenKeys[$storyKey])) {
-                        continue;
-                    }
-                    if ($storyKey !== '') {
-                        $seenKeys[$storyKey] = true;
-                    }
-                    $selected->push($post);
-
-                    if ($selected->count() >= 5) {
-                        break;
-                    }
-                }
-
-                return $selected;
+                return app(\App\Support\HomeNewsSelector::class)->select($query, 'editorial', 5);
             },
             collect()
         );
@@ -249,32 +225,7 @@ class SiteController extends Controller
                     ->where('excerpt', 'not like', '%html,body,table%')
                     ->where('excerpt', 'not like', '%mso-table-lspace%');
 
-                $todayItems = $baseQuery()
-                    ->whereDate('published_at', $today)
-                    ->orderBy('published_at')
-                    ->orderBy('id')
-                    ->take(20)
-                    ->get();
-
-                if ($todayItems->isNotEmpty()) {
-                    return $todayItems;
-                }
-
-                // Coincidencia estricta por mes y día de hoy (efemérides verificadas del mismo día y mes)
-                $sameDayMonthItems = $baseQuery()
-                    ->whereMonth('published_at', $nowTz->month)
-                    ->whereDay('published_at', $nowTz->day)
-                    ->orderBy('published_at')
-                    ->orderBy('id')
-                    ->take(20)
-                    ->get();
-
-                if ($sameDayMonthItems->isNotEmpty()) {
-                    return $sameDayMonthItems;
-                }
-
-                // Si faltan entradas verificadas para hoy, no reutilizar contenido de otro día
-                return collect();
+                return app(\App\Support\HomeEphemeridesSelector::class)->select($baseQuery());
             },
             collect()
         );
@@ -357,7 +308,7 @@ class SiteController extends Controller
                     'image'           => $p->featured_image_url,
                     'object_position' => $p->featuredImageObjectPosition(),
                     'title'           => trim((string) $p->title),
-                    'subtitle'        => $p->published_at?->locale('es')->translatedFormat('j \d\e F') ?? '',
+                    'subtitle'        => ($p->sanitizedMeta?->editorial_date ?? $p->published_at)?->locale('es')->translatedFormat('j \d\e F') ?? '',
                     'schedule'        => '',
                     'badge'           => 'Efeméride',
                     'url'             => $p->url,
@@ -1329,7 +1280,13 @@ class SiteController extends Controller
                     'meta_title' => $post->meta_title,
                     'meta_description' => $post->meta_description,
                     'excerpt' => $post->clean_excerpt,
-                    'content' => WordPressContent::toRenderableBlocks($post->content),
+                    'content' => WordPressContent::toArticleBlocks($post->content),
+                    'title_en' => $post->title_en,
+                    'excerpt_en' => $post->excerpt_en,
+                    'content_en' => $post->hasEnglishContent() ? WordPressContent::toArticleBlocks($post->content_en) : [],
+                    'has_bilingual' => $post->hasBilingualContent(),
+                    'is_preview' => (bool) ($isPreview ?? false),
+                    'editorial_readiness' => $post->editorial_readiness ?? $post->computeEditorialReadiness(),
                     'quote' => $post->quote ?: '',
                     'likes_count' => $this->postLikesCount($post->id),
                     'liked' => $this->hasPostLiked($post->id),
@@ -1588,7 +1545,7 @@ class SiteController extends Controller
         $excludeKey = $excludeSignature !== '|' ? md5($excludeSignature) : 'none';
         $maxTotal = max(1, $maxTotal);
 
-        return Cache::remember("site.home.latest_posts.v5.{$version}.{$maxTotal}.{$excludeKey}", now()->addMinutes(10), function () use ($normalizedExclude, $excludedStoryKeys, $excludedSlugs, $maxTotal): array {
+        return Cache::remember("site.home.latest_posts.v6.{$version}.{$maxTotal}.{$excludeKey}", now()->addMinutes(10), function () use ($normalizedExclude, $excludedStoryKeys, $excludedSlugs, $maxTotal): array {
             try {
                 if (! DB::connection()->getSchemaBuilder()->hasTable('posts')) {
                     return [];
@@ -1625,39 +1582,9 @@ class SiteController extends Controller
                     });
                 }
 
-                if ($normalizedExclude !== []) {
-                    $query->whereNotIn('id', $normalizedExclude);
-                }
-
-                $candidates = $query
-                    ->orderByDesc('published_at')
-                    ->orderByDesc('id')
-                    ->limit(max(24, $maxTotal * 3))
-                    ->get();
-
-                $selected = collect();
-                $seenStoryKeys = $excludedStoryKeys;
-
-                foreach ($candidates as $post) {
-                    $slug = strtolower(trim((string) $post->slug));
-                    if ($slug !== '' && isset($excludedSlugs[$slug])) {
-                        continue;
-                    }
-
-                    $storyKey = Post::normalizedStoryKey($post);
-                    if ($storyKey !== '' && isset($seenStoryKeys[$storyKey])) {
-                        continue;
-                    }
-                    if ($storyKey !== '') {
-                        $seenStoryKeys[$storyKey] = true;
-                    }
-
-                    $selected->push($post);
-
-                    if ($selected->count() >= $maxTotal) {
-                        break;
-                    }
-                }
+                $selected = app(\App\Support\HomeNewsSelector::class)->select(
+                    $query, 'promotional', $maxTotal, $normalizedExclude, $excludedStoryKeys
+                );
 
                 return $selected
                     ->map(static function (Post $post): array {

@@ -3,7 +3,7 @@
     Layout: layouts.pwa
     Datos: $streamUrl, $artworkUrl, $stationLogo, $stationId
 --}}
-<x-layouts.pwa title="En Vivo — Seven Rock Radio">
+<x-layouts.pwa title="En Vivo — Seven Rock Radio" description="Escucha la señal en vivo de Seven Rock Radio: rock, metal y hard rock, con información de la canción y el programa que están sonando.">
 
 <div class="min-h-screen flex flex-col" style="background: linear-gradient(180deg, #1a0000 0%, #0e0000 30%, #121212 100%);">
 

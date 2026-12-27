@@ -17,6 +17,7 @@ use App\Services\FileUploadService;
 use App\Services\PodcastEditorialReviewService;
 use App\Services\PodcastPipelineAuditService;
 use App\Services\ProducerTelegramNotificationService;
+use App\Services\TurnstileService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -72,12 +73,14 @@ class ConductorEpisodeController extends Controller
         return view('conductor.login');
     }
 
-    public function login(Request $request): RedirectResponse
+    public function login(Request $request, TurnstileService $turnstileService): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+
+        $turnstileService->ensureValid($request, 'conductor_login');
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             return back()->withErrors([

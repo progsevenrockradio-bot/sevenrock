@@ -406,6 +406,19 @@ Schedule::command('emails:process --only-dv1')
     ->appendOutputTo(storage_path('logs/emails-process.log'));
 
 // Circuito independiente de noticias externas y avisos breves (press.sevenrockradio@gmail.com y sevenrockradio@gmail.com)
+Artisan::command('emails:sync-gmail-labels {--limit=30 : Máximo de etiquetas pendientes a reintentar}', function () {
+    $res = app(\App\Services\GmailLabelService::class)->retryPendingLabels((int) $this->option('limit'));
+    $this->info("Etiquetado Gmail: reintentados={$res['retried']}, aplicados={$res['applied']}, fallos={$res['failed']}");
+
+    return 0;
+})->purpose('Reintenta únicamente el etiquetado IMAP en Gmail bajo Seven Rock Radio/Procesados');
+
+Schedule::command('emails:sync-gmail-labels --limit=30')
+    ->everyThirtyMinutes()
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/gmail-labels.log'));
+
 Schedule::command('emails:process-external-news')
     ->cron('0 6,12,20 * * *')
     ->timezone('Europe/Madrid')
@@ -431,12 +444,135 @@ Artisan::command('editorial:recover-pending {--limit=8 : Máximo de piezas por r
         return 0;
     }
 
+    $settings = \App\Models\ThemeSetting::current();
+    if (! (bool) ($settings->email_processing_enabled ?? false)) {
+        $this->info('Recuperación editorial en lote pausada (email_processing_enabled=false).');
+
+        return 0;
+    }
+
     $limit = max(1, min(25, (int) $this->option('limit')));
     $summary = $service->runScheduledBatch($limit);
     $this->info("Recuperación editorial completada: procesadas={$summary['processed']}, imágenes_recuperadas={$summary['recovered']}, publicadas={$summary['published']}, reprogramadas={$summary['rescheduled']}, fallos={$summary['failed']}");
 
     return 0;
 })->purpose('Recupera de forma acotada fallos técnicos temporales de imágenes y reevalúa piezas elegibles sin duplicar registros');
+
+Artisan::command('editorial:reprocess-historical {--limit=2 : Máximo de candidatos por ronda}', function () {
+    $queuePath = storage_path('app/private/historical_reprocess_queue.json');
+    if (! is_file($queuePath)) {
+        $this->info('Sin cola histórica pendiente.');
+
+        return 0;
+    }
+
+    $state = json_decode((string) file_get_contents($queuePath), true);
+    if (! is_array($state) || empty($state['active']) || ! is_array($state['items'] ?? null)) {
+        $this->info('Continuación histórica inactiva o finalizada.');
+
+        return 0;
+    }
+
+    $settings = \App\Models\ThemeSetting::current();
+    if (! (bool) ($settings->email_processing_enabled ?? false)) {
+        $this->info('Continuación histórica pausada (email_processing_enabled=false).');
+
+        return 0;
+    }
+
+    $cutoff = $settings->external_news_intake_started_at?->copy()->setTimezone(config('app.timezone', 'UTC'));
+    $hasNewPendingFn = function () use ($cutoff): bool {
+        return \App\Models\ExternalNewsIngestion::query()
+            ->whereIn('result_status', ['deferred_limit', 'deferred_lock'])
+            ->when($cutoff !== null, fn ($q) => $q->where('received_at', '>=', $cutoff))
+            ->exists();
+    };
+
+    $tracker = app(\App\Services\AiUsageTracker::class);
+    $intake = app(\App\Services\ExternalNewsIntakeService::class);
+    $limit = max(1, min(2, (int) $this->option('limit')));
+    $processed = 0;
+
+    foreach ($state['items'] as $idx => $item) {
+        if ($processed >= $limit) {
+            break;
+        }
+        if (($item['status'] ?? '') !== 'pending') {
+            continue;
+        }
+
+        // Verificar prioridad de nuevas noticias y reserva efectiva de 6 llamadas ANTES de cada candidato
+        if ($hasNewPendingFn()) {
+            $this->info('Prioridad reservada a noticias nuevas pendientes.');
+            break;
+        }
+
+        $postId = (int) ($item['post_id'] ?? 0);
+        if ($postId <= 0) {
+            $state['items'][$idx]['status'] = 'held_insufficient_evidence';
+            file_put_contents($queuePath, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+            continue;
+        }
+
+        $ing = \App\Models\ExternalNewsIngestion::query()->where('post_id', $postId)->latest('id')->first();
+        $hasCachedStage1 = is_array(data_get($ing?->details, 'stage1_result')) && ! empty(data_get($ing?->details, 'stage1_result'));
+        $neededCalls = $hasCachedStage1 ? 1 : 2;
+        $callsToday = $tracker->getCallsToday();
+        $maxCalls = (int) ($settings->ai_daily_max_calls ?? 30);
+
+        if ($tracker->isDailyLimitReached($settings) || ($maxCalls > 0 && ($maxCalls - $callsToday) < (6 + $neededCalls))) {
+            $this->info("Cupo IA reservado para noticias nuevas ({$callsToday}/{$maxCalls}, reserva=6, requerido={$neededCalls}).");
+            break;
+        }
+
+        $lock = \Illuminate\Support\Facades\Cache::lock("editorial_reprocess_historical:{$postId}", 180);
+        if (! $lock->get()) {
+            continue;
+        }
+
+        try {
+            $res = $intake->reprocessDraftById($postId, $settings, reserveCalls: 6);
+            $processed++;
+            $resStatus = (string) ($res['status'] ?? 'failed');
+            $state['items'][$idx]['last_attempt_at'] = now()->toIso8601String();
+            $state['items'][$idx]['last_message'] = (string) ($res['message'] ?? '');
+            $state['items'][$idx]['last_result_status'] = $resStatus;
+
+            if (! empty($res['ok']) && $resStatus === 'prepared') {
+                $state['items'][$idx]['status'] = 'completed';
+            } elseif (str_starts_with($resStatus, 'skipped_')) {
+                $state['items'][$idx]['status'] = 'skipped_protected';
+            } elseif (in_array($resStatus, ['missing_original', 'held_incomplete_bilingual', 'held_discrepancies'], true)) {
+                $state['items'][$idx]['status'] = 'held_insufficient_evidence';
+            } else {
+                // deferred_limit / fallback_draft / failed -> temporal, reintentar con Stage 1 cacheado
+                $state['items'][$idx]['status'] = 'pending';
+            }
+
+            // Persistir progreso tras cada candidato
+            file_put_contents($queuePath, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+        } finally {
+            $lock->release();
+        }
+    }
+
+    $remainingPending = collect($state['items'])->where('status', 'pending')->count();
+    if ($remainingPending === 0) {
+        $state['active'] = false;
+        $state['finished_at'] = now()->toIso8601String();
+        file_put_contents($queuePath, json_encode($state, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT));
+    }
+
+    $this->info("Continuación histórica: procesados={$processed}, pendientes={$remainingPending}, activa=" . ($state['active'] ? 'si' : 'no'));
+
+    return 0;
+})->purpose('Reprocesa de forma acotada y persistente los borradores históricos autorizados cuando hay cupo IA libre');
+
+Schedule::command('editorial:reprocess-historical --limit=2')
+    ->cron('5,20,35,50 * * * *')
+    ->withoutOverlapping()
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/editorial-reprocess-historical.log'));
 
 Schedule::command('editorial:recover-pending --limit=8')
     ->everyFifteenMinutes()
@@ -518,3 +654,82 @@ Schedule::command('press-materials:process --limit=10 --notify')
     ->withoutOverlapping()
     ->runInBackground()
     ->appendOutputTo(storage_path('logs/press-materials.log'));
+
+Artisan::command('radio:scan-music-inventory {--limit=40 : Mensajes por carpeta y ronda}', function () {
+    $summary = app(\App\Services\HistoricalMusicInventoryService::class)->scanAccountsBatch((int) $this->option('limit'));
+    if (! empty($summary['already_completed'])) {
+        $this->info('Inventario musical: histórico ya completado, sin acciones pendientes.');
+        return 0;
+    }
+    if (! empty($summary['locked'])) {
+        $this->info('Inventario musical: omitido por bloqueo compartido activo.');
+        return 0;
+    }
+    if (! empty($summary['deferred_backoff'])) {
+        $this->info('Inventario musical: en pausa temporal hasta ' . ($summary['backoff_until'] ?? 'próxima ronda'));
+        return 0;
+    }
+    $this->info("Inventario musical: escaneados={$summary['scanned']}, nuevos={$summary['created']}, actualizados={$summary['updated']}, omitidos_duplicados={$summary['skipped_existing']}, spam_papelera={$summary['spam_trash']}, completo=" . (! empty($summary['completed']) ? 'si' : 'no'));
+
+    return 0;
+})->purpose('Recorre por lotes el historial de correos para inventariar material musical sin IA');
+
+// Única vía programada de continuación histórica persistente (se detiene automáticamente al completar el histórico; sin IA, sin solicitudes ni avisos)
+Schedule::command('radio:scan-music-inventory --limit=25')
+    ->everyFiveMinutes()
+    ->withoutOverlapping(15)
+    ->runInBackground()
+    ->when(function (): bool {
+        $statePath = storage_path(\App\Services\HistoricalMusicInventoryService::STATE_PATH);
+        if (! is_file($statePath)) {
+            return true;
+        }
+        $state = json_decode((string) file_get_contents($statePath), true);
+
+        return empty($state['history_completed_at']);
+    })
+    ->appendOutputTo(storage_path('logs/radio-music-inventory.log'));
+Artisan::command('radio:scan-new-music-materials {--limit=25 : Mensajes nuevos por buzón}', function () {
+    $summary = app(\App\Services\HistoricalMusicInventoryService::class)->scanNewMessagesIncremental((int) $this->option('limit'));
+    if (! empty($summary['locked'])) {
+        $this->info('Inventario incremental: omitido por bloqueo activo.');
+        return 0;
+    }
+    if (! empty($summary['deferred_backoff'])) {
+        $this->info('Inventario incremental: en pausa temporal IMAP.');
+        return 0;
+    }
+    $this->info("Inventario incremental: escaneados={$summary['scanned']}, nuevos={$summary['created']}, actualizados={$summary['updated']}, omitidos_duplicados={$summary['skipped_existing']}");
+
+    return 0;
+})->purpose('Atención incremental de mensajes musicales nuevos sin reabrir el histórico');
+
+Schedule::command('radio:scan-new-music-materials --limit=25')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10)
+    ->runInBackground()
+    ->appendOutputTo(storage_path('logs/radio-music-incremental.log'));
+
+Artisan::command('radio:request-missing-materials {--limit=10} {--dry-run}', function () {
+    $res = app(\App\Services\RadioMaterialOutreachService::class)->processAutomaticMissingMaterialRequests(
+        limit: (int) $this->option('limit'),
+        dryRun: (bool) $this->option('dry-run')
+    );
+    $this->info("Solicitudes faltantes: revisados={$res['checked']}, enviados={$res['sent']}, recuperados_previos={$res['recovered_before_send']}, omitidos={$res['skipped']}");
+
+    return 0;
+})->purpose('Solicita automáticamente materiales faltantes individuales tras agotar recuperación técnica');
+
+Schedule::command('radio:request-missing-materials --limit=2')
+    ->hourly()
+    ->withoutOverlapping(30)
+    ->runInBackground()
+    ->when(fn (): bool => (bool) config('services.radio_outreach.enabled', false))
+    ->appendOutputTo(storage_path('logs/radio-missing-requests.log'));
+
+Schedule::command('editorial:supervise-posts')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10)
+    ->runInBackground()
+    ->when(fn (): bool => (bool) config('services.editorial_supervisor.enabled', false))
+    ->appendOutputTo(storage_path('logs/editorial-supervisor.log'));

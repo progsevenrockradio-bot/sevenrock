@@ -179,9 +179,17 @@
     $slideKinds = array_map(static fn (array $s): string => $s['type'] === 'seasonal' ? 'seasonal' : 'group', $sequence);
 @endphp
 
+@push('preloads')
+    @if (!empty($sequence[0]['image']))
+        <link rel="preload" as="image" fetchpriority="high" href="{{ $sequence[0]['image'] }}">
+    @endif
+@endpush
+
 <section
     x-data="{
         active: 0,
+        assetsReady: document.readyState === 'complete',
+        assetLoadHandler: null,
         holidayCurrent: {{ Js::from($dailyTribute) }},
         prevActive: 0,
         direction: 1,
@@ -214,6 +222,8 @@
         posterObserver: null,
         posterResizeHandler: null,
         init() {
+            this.assetLoadHandler = () => { this.assetsReady = true; };
+            if (!this.assetsReady) window.addEventListener('load', this.assetLoadHandler, { once: true });
             this.mqReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
             this.reducedMotion = this.mqReducedMotion.matches;
             this.mqReducedMotion.addEventListener('change', (e) => {
@@ -227,6 +237,7 @@
             this.syncAutoPlay();
         },
         destroy() {
+            if (this.assetLoadHandler) window.removeEventListener('load', this.assetLoadHandler);
             this.posterObserver?.disconnect();
             if (this.posterResizeHandler) window.removeEventListener('resize', this.posterResizeHandler);
             if (this.timer) {
@@ -314,6 +325,9 @@
                 };
             }
             return { day: 0, transition: 0, night: 1, phase: 'night' };
+        },
+        shouldLoadSlideAssets(i) {
+            return this.active === i || this.prevActive === i || (this.assetsReady && (this.active + 1) % this.total === i);
         },
         slideClass(i) {
             return this.active === i
@@ -522,9 +536,14 @@
             @if ($slide['type'] === 'seasonal')
                 <div
                     data-hero-slide-bg="{{ $index }}"
+                    @if ($index !== 0) x-cloak @endif
                     :class="slideClass({{ $index }})"
                     class="absolute inset-0 hero-slide transition-all duration-700 ease-out motion-reduce:transition-none"
-                    style="background-image: url('{{ $slide['image'] }}');"
+                    @if ($index === 0)
+                        style="background-image: url('{{ $slide['image'] }}');"
+                    @else
+                        :style="{ backgroundImage: shouldLoadSlideAssets({{ $index }}) ? 'url(' + {{ Js::from($slide['image']) }} + ')' : 'none' }"
+                    @endif
                     @if ($index === 0 && $dailyTribute)
                         :style="{ backgroundImage: 'url(' + (holidayCurrent?.image || {{ Js::from($normalOpening['image']) }}) + ')' }"
                         data-christmas-opening
@@ -556,7 +575,11 @@
                         ></video>
                     @else
                         <img
-                            src="{{ $slide['image'] }}"
+                            @if ($index === 0)
+                                src="{{ $slide['image'] }}"
+                            @else
+                                x-bind:src="shouldLoadSlideAssets({{ $index }}) ? {{ Js::from($slide['image']) }} : null"
+                            @endif
                             @if ($index === 0 && $dailyTribute)
                                 :src="holidayCurrent?.image || {{ Js::from($normalOpening['image']) }}"
                                 :alt="holidayCurrent ? holidayCurrent.artist + ' · ' + holidayCurrent.date_label : {{ Js::from($normalOpening['label']) }}"
@@ -568,7 +591,7 @@
                             height="1080"
                             loading="{{ $index === 0 ? 'eager' : 'lazy' }}"
                             fetchpriority="{{ $index === 0 ? 'high' : 'low' }}"
-                            decoding="{{ $index === 0 ? 'sync' : 'async' }}"
+                            decoding="async"
                             onerror="if (!this.dataset.fallbackApplied) { this.dataset.fallbackApplied = '1'; this.src = '{{ $fallbackImage }}'; this.parentElement.style.backgroundImage = 'url(\'{{ $fallbackImage }}\')'; }"
                         >
                     @endif
@@ -576,6 +599,7 @@
             @else
                 <div
                     data-hero-slide-bg="{{ $index }}"
+                    @if ($index !== 0) x-cloak @endif
                     :class="slideClass({{ $index }})"
                     class="absolute inset-0 program-grid-slide bg-[#141110] transition-all duration-700 ease-out motion-reduce:transition-none"
                     style="background-image: radial-gradient(circle at 50% 35%, rgba(195,39,32,0.16), rgba(12,12,14,0.96));"
@@ -616,6 +640,7 @@
                     data-hero-slide="{{ $index }}"
                     data-hero-role="{{ $slide['role'] }}"
                     data-hero-duration="{{ $slide['duration_ms'] }}"
+                    @if ($index !== 0) x-cloak @endif
                     :class="slideClass({{ $index }}) + (active === {{ $index }} ? ' pointer-events-auto' : ' pointer-events-none')"
                     class="absolute inset-0 transition-all duration-700 ease-out motion-reduce:transition-none"
                     :aria-hidden="(active !== {{ $index }}).toString()"
@@ -644,6 +669,7 @@
                     data-hero-slide="{{ $index }}"
                     data-hero-group="{{ $slide['group'] }}"
                     data-hero-duration="{{ $slide['duration_ms'] }}"
+                    @if ($index !== 0) x-cloak @endif
                     :class="slideClass({{ $index }}) + (active === {{ $index }} ? ' pointer-events-auto' : ' pointer-events-none')"
                     class="absolute inset-0 flex items-center justify-center overflow-hidden transition-all duration-700 ease-out motion-reduce:transition-none"
                     :aria-hidden="(active !== {{ $index }}).toString()"
@@ -705,7 +731,12 @@
                                 >
                                     <div class="relative w-full {{ $aspectClass }} overflow-hidden bg-[#121215]">
                                         <img
-                                            src="{{ $card['image'] }}"
+                                            @if ($index === 0)
+                                                src="{{ $card['image'] }}"
+                                            @else
+                                                x-bind:src="shouldLoadSlideAssets({{ $index }}) ? {{ Js::from($card['image']) }} : null"
+                                            @endif
+                                            fetchpriority="low"
                                             alt="{{ $card['title'] }}"
                                             loading="lazy"
                                             decoding="async"

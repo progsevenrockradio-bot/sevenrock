@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Services\TurnstileService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -29,12 +30,17 @@ class AffiliateAuthController extends Controller
 
         $isPending = app(\App\Services\ModerationService::class)->needsModeration('affiliate');
 
-        $user = User::query()->create([
+        $affPayload = [
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
+            'is_conductor' => false,
             'is_active' => !$isPending,
-        ]);
+        ];
+        if (\Illuminate\Support\Facades\Schema::hasColumn('users', 'role')) {
+            $affPayload['role'] = 'user';
+        }
+        $user = User::query()->create($affPayload);
 
         app(\App\Services\ModerationService::class)->registerIfRequired('affiliate', [
             'subject_type' => User::class,
@@ -59,12 +65,14 @@ class AffiliateAuthController extends Controller
         return view('afiliados.login');
     }
 
-    public function login(Request $request): RedirectResponse
+    public function login(Request $request, TurnstileService $turnstileService): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+
+        $turnstileService->ensureValid($request, 'afiliados_login');
 
         if (! Auth::guard('web')->attempt($credentials, $request->boolean('remember'))) {
             return back()->withErrors([

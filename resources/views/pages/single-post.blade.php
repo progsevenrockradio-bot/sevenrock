@@ -169,14 +169,135 @@
                             </figure>
                         @endif
 
-                        <div class="lucille-single-post-body mt-0 space-y-5 text-[#dcdcdc] font-sans leading-relaxed text-base md:text-lg">
-                            @foreach ($post['content'] as $block)
-                                {!! $block !!}
-                            @endforeach
-                            @if (! empty($post['quote']))
-                                <blockquote class="lucille-single-blockquote border-l-2 border-lucille-accent pl-4 py-2 italic text-[#a0a0a0] bg-white/[0.02]">
-                                    <p>{{ $post['quote'] }}</p>
-                                </blockquote>
+                        @php
+                            $isBilingualPost = !empty($post['has_bilingual']) && !empty($post['content_en']);
+                            $readiness = $post['editorial_readiness'] ?? null;
+                        @endphp
+
+                        @if (!empty($post['is_preview']) && is_array($readiness))
+                            <div class="mb-6 rounded border border-base-300 bg-base-200 p-4 text-sm text-base-content">
+                                <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                                    <span class="font-semibold uppercase tracking-wider text-xs">Vista previa editorial (borrador)</span>
+                                    <span class="text-xs font-semibold {{ !empty($readiness['ready_to_publish']) ? 'text-success' : 'text-warning' }}">
+                                        {{ !empty($readiness['ready_to_publish']) ? 'Listo para publicar' : 'Pendiente de revisión' }}
+                                    </span>
+                                </div>
+                                <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                                    <div>ES: <strong>{{ data_get($readiness, 'es.ok') ? 'OK' : 'Incompleto' }}</strong></div>
+                                    <div>EN: <strong>{{ data_get($readiness, 'en.ok') ? 'OK' : 'Falta traducción' }}</strong></div>
+                                    <div>Hechos/fechas: <strong>{{ data_get($readiness, 'facts_dates.ok') ? 'OK' : 'Revisar' }}</strong></div>
+                                    <div>Portada: <strong>{{ data_get($readiness, 'cover.ok') ? 'OK' : 'Falta' }}</strong></div>
+                                    <div>Enlaces: <strong>{{ data_get($readiness, 'links.ok') ? 'OK' : 'Revisar' }}</strong></div>
+                                    <div>Duplicados: <strong>{{ data_get($readiness, 'duplicates.ok') ? 'OK' : 'Revisar' }}</strong></div>
+                                </div>
+                                @if (!empty($readiness['blocking_reasons']))
+                                    <ul class="mt-2 list-disc pl-5 text-xs text-warning space-y-0.5">
+                                        @foreach ($readiness['blocking_reasons'] as $reason)
+                                            <li>{{ $reason }}</li>
+                                        @endforeach
+                                    </ul>
+                                @endif
+                            </div>
+                        @endif
+
+                        <div
+                            class="lucille-single-post-body mt-0"
+                            @if ($isBilingualPost)
+                                x-data="{ lang: 'es', select(next) { this.lang = next; this.$nextTick(() => this.$refs['tab_' + next]?.focus()); } }"
+                            @endif
+                        >
+                            @if ($isBilingualPost)
+                                <div class="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
+                                    <span class="text-xs uppercase tracking-[.16em] text-base-content/70">Idioma del artículo</span>
+                                    <div
+                                        role="tablist"
+                                        aria-label="Idioma de la noticia"
+                                        class="inline-flex items-center gap-1 rounded border border-white/15 bg-black/40 p-0.5"
+                                    >
+                                        <button
+                                            type="button"
+                                            id="post-lang-tab-es"
+                                            x-ref="tab_es"
+                                            role="tab"
+                                            aria-controls="post-lang-panel-es"
+                                            :aria-selected="lang === 'es' ? 'true' : 'false'"
+                                            :tabindex="lang === 'es' ? 0 : -1"
+                                            @click="lang = 'es'"
+                                            @keydown.arrow-right.prevent="select('en')"
+                                            @keydown.arrow-left.prevent="select('en')"
+                                            @keydown.home.prevent="select('es')"
+                                            @keydown.end.prevent="select('en')"
+                                            :class="lang === 'es' ? 'bg-lucille-accent text-primary-content border-lucille-accent' : 'bg-transparent text-lucille-heading/80 border-transparent hover:text-primary-content hover:bg-white/5'"
+                                            class="cursor-pointer rounded-sm border px-3 py-1 text-[11px] font-semibold uppercase tracking-[.12em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lucille-accent"
+                                        >
+                                            Español
+                                        </button>
+                                        <button
+                                            type="button"
+                                            id="post-lang-tab-en"
+                                            x-ref="tab_en"
+                                            role="tab"
+                                            aria-controls="post-lang-panel-en"
+                                            :aria-selected="lang === 'en' ? 'true' : 'false'"
+                                            :tabindex="lang === 'en' ? 0 : -1"
+                                            @click="lang = 'en'"
+                                            @keydown.arrow-left.prevent="select('es')"
+                                            @keydown.arrow-right.prevent="select('es')"
+                                            @keydown.home.prevent="select('es')"
+                                            @keydown.end.prevent="select('en')"
+                                            :class="lang === 'en' ? 'bg-lucille-accent text-primary-content border-lucille-accent' : 'bg-transparent text-lucille-heading/80 border-transparent hover:text-primary-content hover:bg-white/5'"
+                                            class="cursor-pointer rounded-sm border px-3 py-1 text-[11px] font-semibold uppercase tracking-[.12em] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-lucille-accent"
+                                        >
+                                            English
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div
+                                    id="post-lang-panel-es"
+                                    role="tabpanel"
+                                    aria-labelledby="post-lang-tab-es"
+                                    lang="es"
+                                    x-show="lang === 'es'"
+                                    class="space-y-5 text-lucille-body font-sans leading-relaxed text-base md:text-lg"
+                                >
+                                    @foreach ($post['content'] as $block)
+                                        {!! $block !!}
+                                    @endforeach
+                                    @if (! empty($post['quote']))
+                                        <blockquote class="lucille-single-blockquote border-l-2 border-lucille-accent pl-4 py-2 italic text-base-content/70 bg-white/[0.02]">
+                                            <p>{{ $post['quote'] }}</p>
+                                        </blockquote>
+                                    @endif
+                                </div>
+
+                                <div
+                                    id="post-lang-panel-en"
+                                    role="tabpanel"
+                                    aria-labelledby="post-lang-tab-en"
+                                    lang="en"
+                                    x-show="lang === 'en'"
+                                    x-cloak
+                                    class="space-y-5 text-lucille-body font-sans leading-relaxed text-base md:text-lg"
+                                >
+                                    @if (! empty($post['title_en']))
+                                        <h2 class="text-xl md:text-2xl font-display uppercase tracking-wide text-lucille-heading mb-3">{{ $post['title_en'] }}</h2>
+                                    @endif
+                                    @foreach ($post['content_en'] as $block)
+                                        {!! $block !!}
+                                    @endforeach
+                                </div>
+                            @else
+                                <div class="space-y-5 text-lucille-body font-sans leading-relaxed text-base md:text-lg">
+                                    @foreach ($post['content'] as $block)
+                                        {!! $block !!}
+                                    @endforeach
+                                    @if (! empty($post['quote']))
+                                        <blockquote class="lucille-single-blockquote border-l-2 border-lucille-accent pl-4 py-2 italic text-base-content/70 bg-white/[0.02]">
+                                            <p>{{ $post['quote'] }}</p>
+                                        </blockquote>
+                                    @endif
+                                </div>
                             @endif
                         </div>
 

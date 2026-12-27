@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\BandNewsBrief;
 use App\Models\ExternalNewsIngestion;
+use App\Models\NewRelease;
 use App\Models\Post;
 use App\Support\TextNormalizer;
 use Illuminate\Contracts\Cache\LockTimeoutException;
@@ -228,6 +229,41 @@ class ExternalNewsDeduplicator
             }
         }
 
+        // 5. Verificación contra Nuevos Lanzamientos (NewRelease, p. ej. Gates Open #273, EDERNY #274)
+        if (Schema::hasTable('new_releases') && ($entityEventKey !== null || $dedupeUrl !== null)) {
+            $selectCols = array_values(array_intersect(
+                ['id', 'artist_name', 'title', 'spotify_url', 'youtube_url', 'official_url', 'external_link_url', 'bandcamp_url'],
+                Schema::getColumnListing('new_releases')
+            ));
+            $recentReleases = NewRelease::query()
+                ->publiclyAccessible()
+                ->get($selectCols);
+
+            foreach ($recentReleases as $rel) {
+                $relKey = Str::slug((string) $rel->artist_name . ' ' . (string) $rel->title, ' ');
+                $entityNorm = $entityEventKey !== null ? Str::slug(str_replace([':', '|', '_'], ' ', $entityEventKey), ' ') : '';
+                $sameEntity = $relKey !== '' && $entityNorm !== '' && ($relKey === $entityNorm || str_contains($entityNorm, $relKey));
+                $sameUrl = $dedupeUrl !== null && in_array($dedupeUrl, array_filter([
+                    $rel->spotify_url ?? null,
+                    $rel->youtube_url ?? null,
+                    $rel->official_url ?? null,
+                    $rel->external_link_url ?? null,
+                    $rel->bandcamp_url ?? null,
+                ]), true);
+
+                if ($sameEntity || $sameUrl) {
+                    return [
+                        'status'             => 'duplicate',
+                        'existing_ingestion' => null,
+                        'post'               => null,
+                        'brief'              => null,
+                        'new_release'        => $rel,
+                        'reason'             => "Novedad ya registrada en Nuevos lanzamientos #{$rel->id} ({$rel->artist_name} - {$rel->title}).",
+                    ];
+                }
+            }
+        }
+
         return [
             'status'             => 'unique',
             'existing_ingestion' => null,
@@ -247,7 +283,7 @@ class ExternalNewsDeduplicator
      * @param callable(): T $callback
      * @return array{acquired: bool, result: T|null}
      */
-    public function withLock(string $lockKey, callable $callback, int $ttlSeconds = 90, int $waitSeconds = 5): array
+    public function withLock(string $lockKey, callable $callback, int $ttlSeconds = 600, int $waitSeconds = 5): array
     {
         $lock = Cache::lock($lockKey, max(30, $ttlSeconds));
 

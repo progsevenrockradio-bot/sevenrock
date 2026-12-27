@@ -16,7 +16,7 @@ final class UserController extends Controller
 {
     public function index(): View
     {
-        $users = User::query()->where('is_admin', true)->paginate(10);
+        $users = User::query()->where('role', 'admin')->paginate(10);
 
         return view('admin.users.index', compact('users'));
     }
@@ -38,7 +38,7 @@ final class UserController extends Controller
             'name' => $validated['name'],
             'email' => $validated['email'],
             'password' => Hash::make($validated['password']),
-            'is_admin' => true,
+            'role' => 'admin',
         ]);
 
         return redirect()->route('admin.users.index')->with('status', 'Administrador creado exitosamente.');
@@ -72,7 +72,7 @@ final class UserController extends Controller
 
     public function destroy(User $user): RedirectResponse
     {
-        if (User::query()->where('is_admin', true)->count() <= 1) {
+        if (User::query()->where('role', 'admin')->count() <= 1) {
             return back()->withErrors(['error' => 'No se puede eliminar el último administrador.']);
         }
 

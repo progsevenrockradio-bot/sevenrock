@@ -12,6 +12,7 @@ use App\Mail\WelcomeTalentMail;
 use App\Mail\TalentPendingApprovalMail;
 use App\Support\TalentPlan;
 use App\Services\TalentReferralService;
+use App\Services\TurnstileService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -235,7 +236,7 @@ class AuthController extends Controller
         return $this->showLoginForm($request);
     }
 
-    public function login(Request $request): RedirectResponse
+    public function login(Request $request, TurnstileService $turnstileService): RedirectResponse
     {
         $rawEmail = strtolower(trim((string) $request->input('email', '')));
         $request->merge(['email' => $rawEmail]);
@@ -244,6 +245,8 @@ class AuthController extends Controller
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+
+        $turnstileService->ensureValid($request, 'talent_login');
 
         if (! Auth::guard('talent')->attempt($credentials, $request->boolean('remember'))) {
             return back()->withErrors([

@@ -189,7 +189,7 @@
                 </div>
 
                 {{-- Listado scrollable: en escritorio llena la altura restante (flex-1 min-h-0) alineándose con la imagen; en móvil altura moderada --}}
-                <div class="custom-scrollbar max-h-[240px] divide-y divide-white/8 overflow-y-auto border-t border-b border-lucille-line/20 lg:max-h-none lg:min-h-0 lg:flex-1" role="list" aria-label="Programas en parrilla de programación">
+                <div class="custom-scrollbar max-h-[240px] divide-y divide-white/8 overflow-y-auto border-t border-b border-lucille-line/20 lg:max-h-none lg:min-h-0 lg:flex-1" role="group" aria-label="Programas en parrilla de programación">
                     @foreach ($allProgramSlots as $idx => $slot)
                         @php
                             $isPrimarySlot = $programIdentity($slot) === $heroIdentity;
@@ -203,7 +203,7 @@
                         @endphp
                         <button
                             type="button"
-                            role="listitem"
+                            
                             class="lucille-flat-row flex w-full items-center justify-between gap-3 px-3 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent transition-colors"
                             :class="isActiveProgram(@js($slot)) ? 'lucille-flat-row--active' : ''"
                             :aria-pressed="isActiveProgram(@js($slot)) ? 'true' : 'false'"

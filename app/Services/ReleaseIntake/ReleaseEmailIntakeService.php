@@ -182,29 +182,67 @@ class ReleaseEmailIntakeService
                     }
 
                     $attachmentNames = [];
+                    $attachmentObjects = [];
                     try {
                         if (method_exists($message, 'getAttachments')) {
                             foreach ($message->getAttachments() as $att) {
-                                $name = trim((string) ($att->getName() ?? $att->name ?? ''));
+                                $name = trim((string) ($att->name ?? (method_exists($att, 'getName') ? $att->getName() : '')));
                                 if ($name !== '') {
                                     $attachmentNames[] = $name;
+                                    $attachmentObjects[] = $att;
                                 }
                             }
                         }
                     } catch (Throwable) {
                     }
 
+                    $inReplyTo = method_exists($message, 'getInReplyTo') ? (string) ($message->getInReplyTo()?->first() ?? '') : '';
+                    $references = method_exists($message, 'getReferences') ? (string) ($message->getReferences()?->first() ?? '') : '';
+                    $subjectStr = (string) ($message->getSubject()?->first() ?? '');
+                    $bodyTextStr = (string) ($message->getTextBody() ?: strip_tags((string) ($message->getHTMLBody() ?? '')));
+                    $rawHeadersStr = (string) ($message->getHeader()?->raw ?? '');
+
+                    // Solo extraer contenido binario de adjuntos si responde a una solicitud abierta de datos faltantes
+                    $replyAttachments = [];
+                    $matchedReplyReq = app(ReleaseDataRequestService::class)->findMatchingRequestForEmail([
+                        'in_reply_to' => $inReplyTo,
+                        'references' => $references,
+                        'subject' => $subjectStr,
+                        'body_text' => $bodyTextStr,
+                        'raw_headers' => $rawHeadersStr,
+                    ]);
+                    if ($matchedReplyReq !== null && ! $dryRun) {
+                        foreach ($attachmentObjects as $att) {
+                            try {
+                                $attName = trim((string) ($att->name ?? (method_exists($att, 'getName') ? $att->getName() : '')));
+                                $attMime = trim((string) (method_exists($att, 'getMimeType') ? $att->getMimeType() : ($att->mime ?? '')));
+                                $attContent = (string) ($att->content ?? (method_exists($att, 'getContent') ? $att->getContent() : ''));
+                                if ($attName !== '' && $attContent !== '') {
+                                    $replyAttachments[] = [
+                                        'name' => $attName,
+                                        'mime' => $attMime,
+                                        'content' => $attContent,
+                                    ];
+                                }
+                            } catch (Throwable) {
+                            }
+                        }
+                    }
+
                     $result = $this->ingestAuthorizedMessage([
                         'message_id' => $msgId,
+                        'in_reply_to' => $inReplyTo,
+                        'references' => $references,
                         'sender_email' => $fromAddress,
-                        'subject' => (string) ($message->getSubject()?->first() ?? ''),
-                        'body_text' => (string) ($message->getTextBody() ?: strip_tags((string) ($message->getHTMLBody() ?? ''))),
+                        'subject' => $subjectStr,
+                        'body_text' => $bodyTextStr,
                         'body_html' => (string) ($message->getHTMLBody() ?? ''),
-                        'raw_headers' => (string) ($message->getHeader()?->raw ?? ''),
+                        'raw_headers' => $rawHeadersStr,
                         'received_at' => $receivedAt,
                         'folder' => $folderName,
                         'mailbox' => $mailboxConfig['email'],
                         'attachments' => $attachmentNames,
+                        'reply_attachments' => $replyAttachments,
                     ], $authorizedSenders->get($fromAddress), $dryRun);
 
                     if ($result['outcome'] === 'duplicate') {
@@ -250,6 +288,30 @@ class ReleaseEmailIntakeService
             ? $payload['received_at']
             : Carbon::parse((string) ($payload['received_at'] ?? now()));
         $rawHtml = (string) ($payload['body_html'] ?? '');
+
+        // 0. Si responde a una solicitud de datos faltantes (In-Reply-To / References / SRR-REL-...),
+        // vincular inequívocamente al lanzamiento original sin crear un registro duplicado.
+        $dataRequestService = app(ReleaseDataRequestService::class);
+        $matchedRequest = $dataRequestService->findMatchingRequestForEmail($payload);
+        if ($matchedRequest !== null) {
+            if ($dryRun) {
+                return [
+                    'outcome' => 'data_request_reply',
+                    'release' => $matchedRequest->newRelease,
+                    'is_spoofing' => false,
+                    'reason' => 'Dry-run: coincide con solicitud de datos '.$matchedRequest->request_code,
+                ];
+            }
+
+            $replyResult = $dataRequestService->processEmailReply($matchedRequest, $payload);
+
+            return [
+                'outcome' => 'data_request_reply',
+                'release' => $replyResult['release'] ?? $matchedRequest->newRelease,
+                'is_spoofing' => ($replyResult['status'] ?? '') === 'spoofing_rejected',
+                'reason' => $replyResult['message'] ?? null,
+            ];
+        }
 
         // Extraer inventario completo de material de prensa desde texto + HTML antes de cualquier truncado
         $pressMaterialLinks = app(PressMaterialLinkExtractor::class)->extract($bodyText, $rawHtml, $receivedAt);

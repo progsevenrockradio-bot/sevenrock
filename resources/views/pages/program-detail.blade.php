@@ -1,7 +1,8 @@
 @php
     /** @var \Illuminate\Pagination\LengthAwarePaginator $episodes */
     /** @var array $program */
-    $programDesc = \Illuminate\Support\Str::limit(strip_tags($program['description'] ?? 'Programa de Seven Rock Radio'), 250);
+    $programDesc = \Illuminate\Support\Str::limit(\Illuminate\Support\Str::squish(strip_tags($program['description'] ?? '')), 160);
+    $programDesc = $programDesc !== '' ? $programDesc : 'Escucha '.($program['title'] ?? 'este programa').' en Seven Rock Radio y descubre sus episodios de rock y metal.';
     $programCanonical = url()->current();
     if (str_contains($programCanonical, '?')) {
         $programCanonical = explode('?', $programCanonical)[0];

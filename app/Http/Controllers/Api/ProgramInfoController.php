@@ -15,18 +15,68 @@ class ProgramInfoController extends Controller
     public function show(Request $request): JsonResponse
     {
         $programId = (int) $request->query('program_id', '0');
+        $episodeId = (int) $request->query('episode_id', '0');
+        $masterParamId = (int) $request->query('master_program_id', '0');
         $programName = trim((string) $request->query('program_name', ''));
+        $resolvedFromLive = false;
+        $liveEpisodeId = null;
 
         $program = null;
         $masterProgram = null;
+        $episode = null;
 
-        if ($programId > 0) {
-            $program = Program::query()->find($programId);
-            if (! $program && class_exists(\App\Models\MasterProgram::class)) {
-                $masterProgram = \App\Models\MasterProgram::query()->find($programId);
+        // 1. Identificador explícito de episodio (radio_programs.id)
+        if ($episodeId > 0) {
+            $episode = RadioProgram::query()->find($episodeId);
+            if ($episode) {
+                if ($masterParamId > 0 && (int) $episode->master_program_id !== $masterParamId) {
+                    // Nunca mezclar un episodio ajeno al MasterProgram explícito
+                    $episode = null;
+                } else {
+                    $program = $episode;
+                }
             }
         }
 
+        // 2. Identificador explícito de MasterProgram (master_programs.id)
+        if ($masterParamId > 0 && class_exists(\App\Models\MasterProgram::class)) {
+            $masterProgram = \App\Models\MasterProgram::query()->find($masterParamId);
+        }
+
+        // 3. Si solo llegó program_id (sin master_program_id ni episode_id), evitar colisión numérica entre radio_programs y master_programs
+        if (! $masterProgram && ! $episode && $programId > 0) {
+            $candidateMaster = class_exists(\App\Models\MasterProgram::class)
+                ? \App\Models\MasterProgram::query()->find($programId)
+                : null;
+            $candidateEp = Program::query()->find($programId);
+
+            if ($programName !== '') {
+                $needle = mb_strtolower($programName);
+                $masterMatchesName = $candidateMaster && (
+                    str_contains(mb_strtolower((string) ($candidateMaster->nombre ?? $candidateMaster->name ?? '')), $needle)
+                    || str_contains($needle, mb_strtolower((string) ($candidateMaster->nombre ?? $candidateMaster->name ?? '')))
+                );
+                $epMatchesName = $candidateEp && (
+                    str_contains(mb_strtolower((string) ($candidateEp->titulo_programa ?? $candidateEp->name ?? '')), $needle)
+                    || str_contains($needle, mb_strtolower((string) ($candidateEp->titulo_programa ?? $candidateEp->name ?? '')))
+                );
+
+                if ($masterMatchesName && ! $epMatchesName) {
+                    $masterProgram = $candidateMaster;
+                } elseif ($epMatchesName) {
+                    $program = $candidateEp;
+                } elseif ($masterMatchesName) {
+                    $masterProgram = $candidateMaster;
+                }
+            } else {
+                $program = $candidateEp;
+                if (! $program) {
+                    $masterProgram = $candidateMaster;
+                }
+            }
+        }
+
+        // 4. Búsqueda por nombre cuando no se resolvió por ID
         if (! $program && ! $masterProgram && $programName !== '') {
             if (class_exists(\App\Models\MasterProgram::class)) {
                 $masterProgram = \App\Models\MasterProgram::query()
@@ -53,7 +103,7 @@ class ProgramInfoController extends Controller
                         'title' => $simProg['name'] ?? $simProg['nombre'] ?? $sim['program_name'],
                         'description' => $simProg['descripcion'] ?? $simProg['description'] ?? $sim['program_description'] ?? '',
                         'host' => $simProg['host'] ?? $simProg['conductor'] ?? $sim['track']['program_host'] ?? '',
-                        'country' => $simProg['country'] ?? $simProg['pais'] ?? $sim['track']['program_country'] ?? null,
+                        'country' => $simProg['country'] ?? $sim['track']['program_country'] ?? null,
                         'genre' => 'Rock / Metal',
                         'schedule' => $simProg['horario'] ?? $sim['track']['program_schedule'] ?? '',
                         'cover' => $simProg['cover'] ?? $sim['track']['cover'] ?? '',
@@ -69,20 +119,30 @@ class ProgramInfoController extends Controller
             }
         }
 
-        if (! $program && ! $masterProgram) {
+        // 5. Fallback al estado en vivo cuando no se pasaron parámetros
+        if (! $program && ! $masterProgram && $programId <= 0 && $masterParamId <= 0 && $episodeId <= 0 && $programName === '') {
             try {
                 $playerService = app(\App\Services\RadioPlayerService::class);
                 $status = $playerService->resolve();
+                $resolvedFromLive = true;
+                $liveEpisodeId = isset($status['track']['episode_id']) ? (int) $status['track']['episode_id'] : null;
+                $liveMasterId = isset($status['track']['master_program_id']) ? (int) $status['track']['master_program_id'] : 0;
                 $resolvedId = (int) ($status['program_id'] ?? $status['track']['program_id'] ?? 0);
                 $resolvedName = trim((string) ($status['program_name'] ?? $status['track']['program_name'] ?? ''));
 
-                if ($resolvedId > 0) {
+                if ($liveEpisodeId !== null && $liveEpisodeId > 0) {
+                    $episode = RadioProgram::query()->find($liveEpisodeId);
+                    $program = $episode;
+                }
+                if ($liveMasterId > 0 && class_exists(\App\Models\MasterProgram::class)) {
+                    $masterProgram = \App\Models\MasterProgram::query()->find($liveMasterId);
+                }
+                if (! $program && ! $masterProgram && $resolvedId > 0) {
                     $program = Program::query()->find($resolvedId);
                     if (! $program && class_exists(\App\Models\MasterProgram::class)) {
                         $masterProgram = \App\Models\MasterProgram::query()->find($resolvedId);
                     }
                 }
-
                 if (! $program && ! $masterProgram && $resolvedName !== '') {
                     if (class_exists(\App\Models\MasterProgram::class)) {
                         $masterProgram = \App\Models\MasterProgram::query()
@@ -107,27 +167,23 @@ class ProgramInfoController extends Controller
             ], 404);
         }
 
-        $masterProgramId = (int) ($program?->master_program_id ?? $masterProgram?->id ?? 0);
-        $title = trim((string) ($program?->titulo_programa ?: $program?->name ?: $masterProgram?->name ?: $masterProgram?->nombre ?: ''));
-
-        $episode = null;
-        if ($masterProgramId > 0) {
-            $episode = RadioProgram::query()
-                ->where('master_program_id', $masterProgramId)
-                ->orderByDesc('fecha_emision')
-                ->orderByDesc('id')
-                ->first();
-        } elseif ($title !== '') {
-            $episode = RadioProgram::query()
-                ->where('titulo_programa', $title)
-                ->orderByDesc('fecha_emision')
-                ->orderByDesc('id')
-                ->first();
-        }
-
-        if (! $masterProgram && $masterProgramId > 0) {
+        $masterProgramId = (int) ($masterProgram?->id ?? $program?->master_program_id ?? 0);
+        if (! $masterProgram && $masterProgramId > 0 && class_exists(\App\Models\MasterProgram::class)) {
             $masterProgram = \App\Models\MasterProgram::query()->find($masterProgramId);
         }
+
+        // Asegurar que cualquier episodio pertenece realmente al MasterProgram resuelto
+        if (! $episode && ! $resolvedFromLive && $episodeId <= 0 && $masterParamId <= 0 && $program instanceof RadioProgram) {
+            $episode = $program;
+        }
+        if ($episode && $masterProgramId > 0 && (int) $episode->master_program_id !== $masterProgramId) {
+            $episode = null;
+        }
+        if (! $episode) {
+            $program = null;
+        }
+
+        $title = trim((string) ($masterProgram?->name ?: $masterProgram?->nombre ?: $program?->titulo_programa ?: $program?->name ?: ''));
 
         $description = trim((string) ($program?->informacion_fija_programa ?: $program?->description ?: ($masterProgram ? $masterProgram->description : '')));
         $host = trim((string) ($program?->conductor ?: $program?->host ?: ($masterProgram ? ($masterProgram->host ?: $masterProgram->conductor) : '')));

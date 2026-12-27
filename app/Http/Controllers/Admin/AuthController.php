@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Services\AuditTrailService;
+use App\Services\TurnstileService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -20,12 +21,14 @@ class AuthController extends Controller
         return view('admin.login');
     }
 
-    public function login(Request $request, AuditTrailService $auditTrailService): RedirectResponse
+    public function login(Request $request, AuditTrailService $auditTrailService, TurnstileService $turnstileService): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required', 'string'],
         ]);
+
+        $turnstileService->ensureValid($request, 'admin_login');
 
         if (! Auth::attempt($credentials, $request->boolean('remember'))) {
             $auditTrailService->recordSystem('admin.login.failed', 'Intento de acceso fallido', [

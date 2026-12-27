@@ -1,3 +1,8 @@
+export function isLivePlayerStatus(track = {}) {
+    // A catalogue flag alone must not stop live polling: on-demand audio needs its own URL.
+    return track.is_live !== false || !String(track.audio_url || '').trim();
+}
+
 export function registerRadioPlayer(Alpine) {
     const safeRead = (key, fallback) => {
         try {
@@ -110,6 +115,15 @@ export function registerRadioPlayer(Alpine) {
         bandWindowSnapshot: null,
         dockMinimized: true,
         dockVisible: false,
+        miniPreferred: true,
+        miniKeyboardHidden: false,
+        miniConsentVisible: false,
+        miniCleanup: null,
+        miniIdleCompact: false,
+        miniIdleTimer: null,
+        miniAutoCompactAvailable: false,
+        miniPointerInside: false,
+        miniFocusInside: false,
         activeTab: 'lyrics',
         userHasChosenTab: false,
         playing: false,
@@ -248,7 +262,7 @@ export function registerRadioPlayer(Alpine) {
 
             // Activar visibilidad al reproducir, pero mantener el dock abierto al pausar o ante errores.
             this.$watch('playing', (isPlaying) => {
-                if (this.mode === 'dock' && isPlaying) {
+                if (this.mode === 'dock' && isPlaying && !this.miniPreferred) {
                     this.dockVisible = true;
                 }
             });
@@ -272,6 +286,7 @@ export function registerRadioPlayer(Alpine) {
             this.queueStatusRefresh(0);
 
             this.startPolling();
+            this.$nextTick(() => this.setupMiniLayout());
             this.progressHandle = setInterval(() => this.tickProgress(), 1000);
 
             this.boundHotkeys = (event) => this.handleHotkeys(event);
@@ -346,6 +361,8 @@ export function registerRadioPlayer(Alpine) {
         },
 
         destroy() {
+            this.clearMiniIdleTimer();
+            this.miniCleanup?.();
             if (this.pollHandle) {
                 clearTimeout(this.pollHandle);
                 clearInterval(this.pollHandle);
@@ -753,7 +770,7 @@ export function registerRadioPlayer(Alpine) {
                 try {
                     this.loading = true;
                     this.playing = true;
-                    this.dockVisible = true;
+                    this.dockVisible = !this.miniPreferred;
                     await audio.play();
                     this.loading = false;
                     this.toastMessage('Reproduciendo archivo');
@@ -761,7 +778,7 @@ export function registerRadioPlayer(Alpine) {
                 } catch (err) {
                     this.playing = false;
                     this.loading = false;
-                    this.dockVisible = true;
+                    this.dockVisible = !this.miniPreferred;
                     let msg = 'No se pudo reproducir el archivo (' + (err?.name || 'Error') + ')';
                     if (err?.name === 'NotAllowedError') {
                         msg = 'Haz clic para permitir la reproducción de audio';
@@ -783,7 +800,7 @@ export function registerRadioPlayer(Alpine) {
                 try {
                     this.loading = true;
                     this.playing = true;
-                    this.dockVisible = true;
+                    this.dockVisible = !this.miniPreferred;
                     window.dispatchEvent(new CustomEvent('sr-live-playing'));
                     await audio.play();
                     this.loading = false;
@@ -800,7 +817,7 @@ export function registerRadioPlayer(Alpine) {
             this.playing = false;
             this.loading = false;
             // Mantener el dock abierto ante errores para que el usuario vea el estado y reintente
-            this.dockVisible = true;
+            this.dockVisible = !this.miniPreferred;
 
             let errorMessage = 'No se pudo conectar a la emisión (' + (lastError?.name || 'Error') + ')';
             if (audio.src && audio.src.includes('archive.org/details/')) {
@@ -823,6 +840,7 @@ export function registerRadioPlayer(Alpine) {
         },
 
         startLiveFromFAB() {
+            this.miniPreferred = false;
             this.track.is_live = true;
             this.track.audio_url = '';
             this.streamCandidates = [this.streamUrl, this.altStreamUrl, 'https://radios.mipanel.stream:6796/;', '/assets/dev/audio/sample.mp3'].filter(Boolean);
@@ -848,6 +866,7 @@ export function registerRadioPlayer(Alpine) {
         },
 
         handleMultimediaTrack(detail) {
+            this.miniPreferred = false;
             if (!detail) return;
             // If it's a live stream request
             if (detail.src === 'live' || detail.type === 'live') {
@@ -1088,10 +1107,14 @@ export function registerRadioPlayer(Alpine) {
 
             try {
                 const id = Number(programId || this.track.program_id || this.program?.id || 0);
+                const epId = Number(this.track.episode_id || 0);
+                const masterId = Number(this.track.master_program_id || 0);
                 const name = this.track.program_name ? encodeURIComponent(this.track.program_name) : '';
                 let url = this.programInfoUrl;
                 const params = [];
                 if (id > 0) params.push(`program_id=${id}`);
+                if (epId > 0) params.push(`episode_id=${epId}`);
+                if (masterId > 0) params.push(`master_program_id=${masterId}`);
                 if (name) params.push(`program_name=${name}`);
                 if (params.length) url += (url.includes('?') ? '&' : '?') + params.join('&');
 
@@ -1639,11 +1662,133 @@ export function registerRadioPlayer(Alpine) {
             const left = Math.max(0, (screen.width - width) / 2);
             const top = Math.max(0, (screen.height - height) / 2);
 
-            window.open(
+            const popup = window.open(
                 this.popupUrl,
                 'sevenrockradio-player',
                 `width=${width},height=${height},left=${left},top=${top},scrollbars=yes,resizable=yes`
             );
+            if (!popup) this.toastMessage('El navegador bloqueó la ventana. Permite ventanas emergentes o usa Ampliar.');
+        },
+
+        async toggleMiniPlayback() {
+            if (this.loading) return;
+            this.miniPreferred = true;
+            const playback = this.togglePlay();
+            this.dockVisible = false;
+            await playback;
+            this.dockVisible = false;
+        },
+
+        expandMini() {
+            this.miniPreferred = false;
+            this.dockVisible = true;
+            this.dockMinimized = false;
+            this.$nextTick(() => this.$refs.expandedDock?.querySelector('button')?.focus());
+        },
+
+        minimizeToMini() {
+            this.miniPreferred = true;
+            this.closeTransientOverlays();
+            this.dockVisible = false;
+            this.$nextTick(() => this.$refs.miniPlayer?.querySelector('button')?.focus());
+        },
+
+        clearMiniIdleTimer() {
+            if (this.miniIdleTimer !== null) clearTimeout(this.miniIdleTimer);
+            this.miniIdleTimer = null;
+        },
+
+        wakeMini() {
+            this.clearMiniIdleTimer();
+            this.miniIdleCompact = false;
+        },
+
+        canCompactMini() {
+            return this.mode === 'dock' && this.miniAutoCompactAvailable && this.playing
+                && !this.loading && !this.dockVisible && !this.miniPointerInside && !this.miniFocusInside
+                && !this.bandWindowOpen && !this.programWindowOpen && !this.sharePanelOpen
+                && !this.miniConsentVisible && !this.miniKeyboardHidden;
+        },
+
+        updateMiniIdle() {
+            this.clearMiniIdleTimer();
+            if (!this.canCompactMini()) {
+                this.miniIdleCompact = false;
+                return;
+            }
+            if (this.miniIdleCompact) return;
+            this.miniIdleTimer = setTimeout(() => {
+                this.miniIdleTimer = null;
+                if (this.canCompactMini()) this.miniIdleCompact = true;
+            }, 8000);
+        },
+
+        miniPointerEnter(event) {
+            if (event.pointerType === 'touch') return;
+            this.miniPointerInside = true;
+            this.wakeMini();
+        },
+
+        miniPointerLeave(event) {
+            if (event.pointerType === 'touch') return;
+            this.miniPointerInside = false;
+            this.updateMiniIdle();
+        },
+
+        miniFocusIn(event) {
+            // Mouse clicks also focus buttons; only keyboard focus prevents the idle reduction.
+            this.miniFocusInside = Boolean(event.target?.matches?.(':focus-visible'));
+            this.wakeMini();
+            if (!this.miniFocusInside) this.updateMiniIdle();
+        },
+
+        miniFocusOut(event) {
+            if (event.currentTarget?.contains(event.relatedTarget)) return;
+            this.miniFocusInside = false;
+            this.updateMiniIdle();
+        },
+
+        setupMiniLayout() {
+            if (this.mode !== 'dock') return;
+            const banner = document.getElementById('cookie-consent-banner');
+            const previousOffset = document.documentElement.style.getPropertyValue('--radio-player-offset');
+            const update = () => {
+                const available = window.matchMedia('(min-width: 601px) and (hover: hover) and (pointer: fine)').matches;
+                if (this.miniAutoCompactAvailable !== available) {
+                    this.miniAutoCompactAvailable = available;
+                    this.updateMiniIdle();
+                }
+                const viewport = window.visualViewport;
+                const editing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '') || document.activeElement?.isContentEditable;
+                this.miniKeyboardHidden = Boolean(editing && viewport && window.innerHeight - viewport.height > 150);
+                this.miniConsentVisible = Boolean(banner && getComputedStyle(banner).display !== 'none');
+                const element = this.dockVisible ? this.$refs.expandedDock : this.$refs.miniPlayer;
+                const height = element?.getBoundingClientRect().height || 0;
+                document.documentElement.style.setProperty('--radio-player-offset', Math.max(108, height + 24) + 'px');
+            };
+            const observer = new ResizeObserver(update);
+            if (this.$refs.miniPlayer) observer.observe(this.$refs.miniPlayer);
+            if (this.$refs.expandedDock) observer.observe(this.$refs.expandedDock);
+            const mutations = new MutationObserver(update);
+            if (banner) mutations.observe(banner, {attributes:true, attributeFilter:['style', 'class']});
+            window.visualViewport?.addEventListener('resize', update);
+            window.addEventListener('resize', update);
+            document.addEventListener('focusin', update);
+            document.addEventListener('focusout', update);
+            this.$watch('dockVisible', () => this.$nextTick(update));
+            ['playing', 'loading', 'dockVisible', 'bandWindowOpen', 'programWindowOpen', 'sharePanelOpen', 'miniConsentVisible', 'miniKeyboardHidden']
+                .forEach((state) => this.$watch(state, () => this.updateMiniIdle()));
+            this.miniCleanup = () => {
+                this.clearMiniIdleTimer();
+                observer.disconnect(); mutations.disconnect();
+                window.visualViewport?.removeEventListener('resize', update);
+                window.removeEventListener('resize', update);
+                document.removeEventListener('focusin', update);
+                document.removeEventListener('focusout', update);
+                if (previousOffset) document.documentElement.style.setProperty('--radio-player-offset', previousOffset);
+                else document.documentElement.style.removeProperty('--radio-player-offset');
+            };
+            update();
         },
 
         async refreshStatus(silent = false, skipBandEnrichment = false, force = false) {
@@ -1787,13 +1932,17 @@ export function registerRadioPlayer(Alpine) {
                 comment: track.comment || '',
                 band_members: Array.isArray(track.band_members) ? track.band_members : [],
                 social_links: nextLinks.length ? nextLinks : [],
-                audio_url: (track.is_live ?? true) ? '' : (track.audio_url || ''),
-                is_live: track.is_live ?? true,
+                audio_url: isLivePlayerStatus(track) ? '' : (track.audio_url || ''),
+                is_live: isLivePlayerStatus(track),
                 program_name: track.program_name ?? data.program_name ?? (isNextBloquePrograma ? this.track.program_name : '') ?? '',
-                program_description: track.program_description ?? data.program_description ?? data.program?.description ?? (isNextBloquePrograma ? this.track.program_description : '') ?? '',
+                program_description: track.program_description ?? data.program_description ?? '',
                 program_host: track.program_host || (isNextBloquePrograma ? (data.program?.conductor || data.program?.host || '') : ''),
                 program_schedule: track.program_schedule || (isNextBloquePrograma ? (data.program?.horario || data.program?.schedule || '') : ''),
                 program_id: track.program_id ?? data.program_id ?? (isNextBloquePrograma ? (data.program?.id ?? null) : null),
+                master_program_id: track.master_program_id ?? null,
+                episode_id: track.episode_id ?? null,
+                episode_number: track.episode_number ?? null,
+                episode_title: track.episode_title ?? null,
                 program_country: track.program_country ?? data.program_country ?? (isNextBloquePrograma ? (data.program?.country ?? data.program?.pais ?? null) : null),
                 es_bloque_programa: isNextBloquePrograma,
                 es_programa_anticipo: isNextProgramaAnticipo,
@@ -1819,6 +1968,10 @@ export function registerRadioPlayer(Alpine) {
             const nowProgram = Boolean(this.track.es_bloque_programa);
             const programStatusTransitioned = (this.lastIsProgramState !== null && this.lastIsProgramState !== nowProgram);
             this.lastIsProgramState = nowProgram;
+
+            if (trackChanged && this.programWindowOpen && nowProgram && !programStatusTransitioned) {
+                void this.loadProgramInfo(this.track.program_id);
+            }
 
             if (programStatusTransitioned) {
                 if (this.bandWindowOpen && nowProgram) {
@@ -2121,6 +2274,9 @@ export function registerRadioPlayer(Alpine) {
             const textarea = document.createElement('textarea');
             textarea.innerHTML = text;
             const decoded = textarea.value
+                .replace(/\[(?:a|url)=([^\]]+)\]([\s\S]*?)\[\/(?:a|url)\]/gi, '$2')
+                .replace(/\[a=([^\]]+)\]/gi, '$1')
+                .replace(/\[\/?(?:b|i|u|s|strong|em|quote|list|li|center|size|color|font)(?:=[^\]]*)?\]/gi, '')
                 .replace(/\[(?:[A-Za-z]{1,3}\d+|\d+)\]/g, '')
                 .replace(/\r\n?/g, '\n')
                 .replace(/\n{3,}/g, '\n\n')
@@ -2900,6 +3056,7 @@ export function registerRadioPlayer(Alpine) {
 
         bandLinks() {
             const links = Array.isArray(this.bandWindowView.socialLinks) ? this.bandWindowView.socialLinks : [];
+            const seen = new Set();
 
             if (links.length) {
                 return links
@@ -2917,7 +3074,23 @@ export function registerRadioPlayer(Alpine) {
 
                         return null;
                     })
-                    .filter((item) => item && item.url);
+                    .filter((item) => {
+                        if (!item?.url) return false;
+                        try {
+                            const url = new URL(item.url);
+                            if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) return false;
+                            const host = url.hostname.toLowerCase().replace(/^www\./, '');
+                            if (['facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'youtube.com', 'open.spotify.com'].includes(host) && url.pathname.replace(/\//g, '') === '') return false;
+                            url.hash = '';
+                            [...url.searchParams.keys()].filter((key) => /^(utm_|fbclid$|gclid$)/i.test(key)).forEach((key) => url.searchParams.delete(key));
+                            const key = host + url.pathname.replace(/\/$/, '') + url.search;
+                            if (seen.has(key)) return false;
+                            seen.add(key);
+                            item.url = url.href;
+                            if (/^(web|website|enlace)$/i.test(item.label)) item.label = host;
+                            return true;
+                        } catch (_) { return false; }
+                    });
             }
 
             return [];

@@ -38,6 +38,7 @@
     $brandDisplayMode = $themeData['visual']['brand_display_mode'] ?? $themeData['brand_display_mode'] ?? 'mark';
     $logoUrl = $themeData['media']['logo_url'] ?? $themeData['logo_url'] ?? $themeSettings->logo_url;
     $logoUrl = \App\Support\PublicMediaUrl::normalize($logoUrl) ?? $logoUrl;
+    $logoUrl = \App\Support\PublicImageVariants::forDisplay($logoUrl);
     $logoHeight = $themeSettings->logo_height ?? 62;
 @endphp
 

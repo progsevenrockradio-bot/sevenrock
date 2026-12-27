@@ -233,7 +233,7 @@ class RadioPlayerService
         try {
             $rawRecords = PlayHistory::query()
                 ->with('program')
-                ->latest('played_at')
+                ->latest('played_at')->latest('id')
                 ->limit($limit * 3)
                 ->get();
 
@@ -258,6 +258,13 @@ class RadioPlayerService
                     $sameArtist = mb_strtolower($artist) === mb_strtolower($previous['artist']);
 
                     if ($sameTitle && $sameArtist) {
+                        // Old polling records are not evidence of separate broadcasts.
+                        $start = data_get($history->metadata, 'broadcast_started_at');
+                        $previousStart = $previous['broadcast_started_at'] ?? null;
+                        if ((! $start || ! $previousStart || $start === $previousStart)
+                            && ! in_array($history->source, ['radioboss', 'webhook'], true)) {
+                            continue;
+                        }
                         // 1. Si ambos registros poseen el mismo ID de base de datos -> duplicado exacto
                         if (! empty($history->id) && ! empty($previous['id']) && (string) $history->id === (string) $previous['id']) {
                             continue;
@@ -306,6 +313,7 @@ class RadioPlayerService
                 }
 
                 $entry = [
+                    'broadcast_started_at' => data_get($history->metadata, 'broadcast_started_at'),
                     'id' => $history->id,
                     'title' => $title,
                     'artist' => $artist,
@@ -703,14 +711,23 @@ class RadioPlayerService
                 $progSource?->titulo_programa,
                 $scheduleContext['program_name'] ?? null,
             ]);
-            $resolvedProgramDescription = $this->firstFilledString([
-                $stored['program_description'] ?? null,
-                $progSource?->live_description,
-                $progSource?->description,
-                $progSource?->informacion_fija_programa,
-                $masterSource?->description,
-                $scheduleContext['program_description'] ?? null,
-            ]);
+            $matchedEpCheck = $matchedTrackProgram?->matched_episode ?? null;
+            if ($matchedEpCheck !== null) {
+                $resolvedProgramDescription = $this->firstFilledString([
+                    $matchedEpCheck->live_description,
+                    $matchedEpCheck->comentario_episodio,
+                    $matchedEpCheck->resena,
+                ]);
+            } else {
+                $resolvedProgramDescription = $this->firstFilledString([
+                    $stored['program_description'] ?? null,
+                    $progSource?->live_description,
+                    $progSource?->description,
+                    $progSource?->informacion_fija_programa,
+                    $masterSource?->description,
+                    $scheduleContext['program_description'] ?? null,
+                ]);
+            }
             $rawHost = $this->firstFilledString([
                 $stored['program_host'] ?? null,
                 $progSource?->host,
@@ -754,13 +771,23 @@ class RadioPlayerService
 
         $episodeTitle = '';
         $programArtist = '';
+        $matchedEpisode = $matchedTrackProgram?->matched_episode ?? null;
         if ($isProgramBlock) {
             $progSource = $matchedTrackProgram ?? $scheduleContext['program'] ?? null;
-            $episodeTitle = $this->firstFilledString([
-                $progSource?->live_title,
-                $progSource?->titulo_programa,
-                $resolvedProgramName,
-            ]);
+            $rawTitleNonGeneric = ($rawTitle !== '' && mb_strtolower($rawTitle) !== mb_strtolower($defaultTitle)) ? $rawTitle : '';
+            if ($matchedEpisode !== null) {
+                $episodeTitle = $this->firstFilledString([
+                    $matchedEpisode->live_title,
+                    $resolvedProgramName,
+                    $matchedEpisode->titulo_programa,
+                ]);
+            } else {
+                $episodeTitle = $this->firstFilledString([
+                    $progSource?->live_title,
+                    $rawTitleNonGeneric,
+                    $resolvedProgramName,
+                ]);
+            }
             $programArtist = $this->firstFilledString([
                 $resolvedProgramName,
                 $resolvedProgramHost,
@@ -989,6 +1016,10 @@ class RadioPlayerService
                 : ($stored['social_links'] ?? []),
             'audio_url' => null, // LIVE streams use the global streamUrl, never override with podcast URL
             'program_id' => $resolvedProgramId,
+            'master_program_id' => $matchedTrackProgram?->master_program_id ?? $scheduleContext['master']?->id ?? null,
+            'episode_id' => $matchedEpisode?->id,
+            'episode_number' => $matchedEpisode?->numero_episodio,
+            'episode_title' => $matchedEpisode ? ($matchedEpisode->live_title ?: $matchedEpisode->titulo_programa) : null,
             'program_name' => $resolvedProgramName,
             'program_description' => $resolvedProgramDescription,
             'program_host' => $resolvedProgramHost,
@@ -1012,6 +1043,10 @@ class RadioPlayerService
             'es_bloque_programa' => $isProgramBlock,
             'es_programa_anticipo' => $isProgramPreview,
             'program_id' => $resolvedProgramId,
+            'master_program_id' => $matchedTrackProgram?->master_program_id ?? $scheduleContext['master']?->id ?? null,
+            'episode_id' => $matchedEpisode?->id,
+            'episode_number' => $matchedEpisode?->numero_episodio,
+            'episode_title' => $matchedEpisode ? ($matchedEpisode->live_title ?: $matchedEpisode->titulo_programa) : null,
             'program_name' => $resolvedProgramName,
             'program_description' => $resolvedProgramDescription,
             'meta_source' => $metaSource,
@@ -1070,31 +1105,31 @@ class RadioPlayerService
             return;
         }
 
-        $cacheKey = 'radio_player_last_history_signature';
-        $lastRecorded = Cache::get($cacheKey);
-        $currentSignature = md5($artist . '|||' . $title);
-
-        $duration = (int) ($track['duration_seconds'] ?? 0);
-        $minSeparation = $duration > 30 ? max(20, $duration - 10) : 60;
-
-        if ($lastRecorded !== null && is_array($lastRecorded)) {
-            $lastSig = $lastRecorded['signature'] ?? '';
-            $lastTime = (int) ($lastRecorded['time'] ?? 0);
-            $lastStartedAt = $lastRecorded['started_at'] ?? null;
-            $currentStartedAt = $track['started_at'] ?? null;
-
-            if ($lastSig === $currentSignature) {
-                // Si la fuente indica expresamente un nuevo started_at, es una nueva emisión
-                if ($currentStartedAt && $lastStartedAt && $currentStartedAt !== $lastStartedAt) {
-                    // Nueva emisión confirmada por inicio real de reproducción
-                } elseif ((time() - $lastTime) < $minSeparation) {
-                    // Duplicado de sondeo redundante del mismo tema en curso
+        $lock = Cache::lock('radio_player_history_transition', 10);
+        if (! $lock->get()) {
+            return;
+        }
+        try {
+            // The database survives cache expiration and repeated page opens.
+            $last = PlayHistory::query()->latest('played_at')->latest('id')->first();
+            $startedAt = null;
+            try {
+                if (! empty($track['started_at'])) {
+                    $parsed = Carbon::parse($track['started_at']);
+                    if ($parsed->lte(now()->addSeconds(5))) {
+                        $startedAt = $parsed->toIso8601String();
+                    }
+                }
+            } catch (\Throwable) {
+                // An invalid timestamp cannot prove a new broadcast.
+            }
+            if ($last && mb_strtolower(trim($last->title)) === mb_strtolower($title)
+                && mb_strtolower(trim((string) $last->artist)) === mb_strtolower($artist)) {
+                $previousStart = data_get($last->metadata, 'broadcast_started_at');
+                if (! $startedAt || ! $previousStart || Carbon::parse($startedAt)->lte(Carbon::parse($previousStart)->addSeconds(14))) {
                     return;
                 }
             }
-        }
-
-        try {
             PlayHistory::query()->create([
                 'song_id' => $song?->id,
                 'program_id' => $currentProgram?->id,
@@ -1105,19 +1140,17 @@ class RadioPlayerService
                 'duration_seconds' => (int) ($track['duration_seconds'] ?? 0) ?: null,
                 'is_live' => (bool) ($track['is_live'] ?? true),
                 'metadata' => [
+                    'broadcast_started_at' => $startedAt,
                     'meta_sources' => $track['meta_sources'] ?? [],
                     'album' => $track['album'] ?? null,
                 ],
-                'played_at' => now(),
+                'played_at' => $startedAt ? Carbon::parse($startedAt) : now(),
             ]);
 
-            Cache::put($cacheKey, [
-                'signature' => $currentSignature,
-                'time' => time(),
-                'started_at' => $track['started_at'] ?? null,
-            ], 86400);
         } catch (\Throwable) {
             // Keep history recording resilient
+        } finally {
+            $lock->release();
         }
     }
 
@@ -1205,6 +1238,7 @@ class RadioPlayerService
 
         $rawTitle = trim((string) Arr::get($state, 'title', ''));
         $rawArtist = trim((string) Arr::get($state, 'artist', ''));
+        $rawIcy = trim((string) Arr::get($state, 'icy.raw', Arr::get($state, 'raw.icy', '')));
         $rawAlbum = trim((string) Arr::get($state, 'album', ''));
         $rawFile = $this->firstFilledString([
             Arr::get($state, 'filename'),
@@ -1273,6 +1307,12 @@ class RadioPlayerService
                 $matchSlug = ($pSlug !== '' && strlen($pSlug) >= 3 && (str_contains($cleanFile, $pSlug) || str_contains($pSlug, $cleanFile)));
 
                 if ($matchLive || $matchProg || $matchSlug) {
+                    if ($p->master_program_id && ($m = $masters->firstWhere('id', (int) $p->master_program_id))) {
+                        $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
+                        $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'fichero');
+                        $this->recordMatch('fichero', $m->name, (int) $m->id, $episode?->live_title ?: ($rawTitle !== '' ? $rawTitle : $m->name), $episode?->id);
+                        return $program;
+                    }
                     $p->match_via = 'fichero';
                     $this->recordMatch('fichero', $p->name, (int) $p->id, $p->live_title ?: $p->name, (int) $p->id);
                     return $p;
@@ -1288,7 +1328,7 @@ class RadioPlayerService
                 $matchSlug = ($mSlug !== '' && strlen($mSlug) >= 3 && (str_contains($cleanFile, $mSlug) || str_contains($mSlug, $cleanFile)));
 
                 if ($matchName || $matchSlug) {
-                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover);
+                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
                     $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'fichero');
                     $this->recordMatch('fichero', $m->name, (int) $m->id, $episode?->live_title ?: $m->name, $episode?->id);
                     return $program;
@@ -1309,6 +1349,12 @@ class RadioPlayerService
                 $matchSlug = ($pSlug !== '' && strlen($pSlug) >= 3 && (str_contains($cleanCover, $pSlug) || str_contains($pSlug, $cleanCover)));
 
                 if ($matchCover || $matchName || $matchSlug) {
+                    if ($p->master_program_id && ($m = $masters->firstWhere('id', (int) $p->master_program_id))) {
+                        $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
+                        $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'caratula');
+                        $this->recordMatch('caratula', $m->name, (int) $m->id, $episode?->live_title ?: ($rawTitle !== '' ? $rawTitle : $m->name), $episode?->id);
+                        return $program;
+                    }
                     $p->match_via = 'caratula';
                     $this->recordMatch('caratula', $p->name, (int) $p->id, $p->live_title ?: $p->name, (int) $p->id);
                     return $p;
@@ -1328,7 +1374,7 @@ class RadioPlayerService
                 $matchSlug = ($mSlug !== '' && strlen($mSlug) >= 3 && (str_contains($cleanCover, $mSlug) || str_contains($mSlug, $cleanCover)));
 
                 if ($matchCover || $matchName || $matchSlug) {
-                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover);
+                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
                     $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'caratula');
                     $this->recordMatch('caratula', $m->name, (int) $m->id, $episode?->live_title ?: $m->name, $episode?->id);
                     return $program;
@@ -1344,6 +1390,12 @@ class RadioPlayerService
 
                 if (($pName !== '' && (str_contains($cleanAlbum, $pName) || str_contains($pName, $cleanAlbum))) ||
                     ($pSlug !== '' && (str_contains($cleanAlbum, $pSlug) || str_contains($pSlug, $cleanAlbum)))) {
+                    if ($p->master_program_id && ($m = $masters->firstWhere('id', (int) $p->master_program_id))) {
+                        $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
+                        $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'album');
+                        $this->recordMatch('album', $m->name, (int) $m->id, $episode?->live_title ?: ($rawTitle !== '' ? $rawTitle : $m->name), $episode?->id);
+                        return $program;
+                    }
                     $p->match_via = 'album';
                     $this->recordMatch('album', $p->name, (int) $p->id, $p->live_title ?: $p->name, (int) $p->id);
                     return $p;
@@ -1356,7 +1408,7 @@ class RadioPlayerService
 
                 if (($mName !== '' && (str_contains($cleanAlbum, $mName) || str_contains($mName, $cleanAlbum))) ||
                     ($mSlug !== '' && (str_contains($cleanAlbum, $mSlug) || str_contains($mSlug, $cleanAlbum)))) {
-                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover);
+                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
                     $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'album');
                     $this->recordMatch('album', $m->name, (int) $m->id, $episode?->live_title ?: $m->name, $episode?->id);
                     return $program;
@@ -1371,6 +1423,12 @@ class RadioPlayerService
                 $pLive = $this->cleanMetadataForProgramMatch((string) ($p->live_title ?: ''));
                 if (($pName !== '' && (($cleanTitle !== '' && str_contains($cleanTitle, $pName)) || ($cleanArtist !== '' && str_contains($cleanArtist, $pName)))) ||
                     ($pLive !== '' && (($cleanTitle !== '' && str_contains($cleanTitle, $pLive)) || ($cleanArtist !== '' && str_contains($cleanArtist, $pLive))))) {
+                    if ($p->master_program_id && ($m = $masters->firstWhere('id', (int) $p->master_program_id))) {
+                        $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
+                        $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'texto');
+                        $this->recordMatch('texto', $m->name, (int) $m->id, $episode?->live_title ?: ($rawTitle !== '' ? $rawTitle : $m->name), $episode?->id);
+                        return $program;
+                    }
                     $p->match_via = 'texto';
                     $this->recordMatch('texto', $p->name, (int) $p->id, $p->live_title ?: $p->name, (int) $p->id);
                     return $p;
@@ -1386,7 +1444,7 @@ class RadioPlayerService
                 $matchHost = ($mHost !== '' && strlen($mHost) >= 3 && (($cleanTitle !== '' && str_contains($cleanTitle, $mHost)) || ($cleanArtist !== '' && str_contains($cleanArtist, $mHost))));
 
                 if ($matchName || $matchHost) {
-                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover);
+                    $episode = $this->matchEpisodeForMaster($m, $cleanFile, $cleanCover, $rawFile, $rawTitle, $rawArtist, $rawIcy);
                     $program = $this->buildProgramFromMasterAndEpisode($m, $episode, 'texto');
                     $this->recordMatch('texto', $m->name, (int) $m->id, $episode?->live_title ?: $m->name, $episode?->id);
                     return $program;
@@ -1397,8 +1455,39 @@ class RadioPlayerService
         return null;
     }
 
-    private function matchEpisodeForMaster(MasterProgram $master, string $cleanFile = '', string $cleanCover = ''): ?RadioProgram
+    private function extractExplicitEpisodeNumber(string $rawFile = '', string $rawTitle = '', string $rawArtist = '', string $rawIcy = ''): int
     {
+        $candidates = [];
+        if (trim($rawFile) !== '') {
+            $candidates[] = basename(str_replace('\\', '/', trim($rawFile)));
+        }
+        foreach ([$rawIcy, $rawTitle, $rawArtist] as $text) {
+            if (trim($text) !== '') {
+                $candidates[] = trim($text);
+            }
+        }
+
+        foreach ($candidates as $candidate) {
+            if (preg_match('/\b(?:ep\.?|episodio|cap\.?|capitulo)\s*#?\s*(\d{1,5})\b/iu', $candidate, $m) === 1) {
+                return (int) $m[1];
+            }
+            if (preg_match('/^(\d{1,5})\s*\.\-\s*/', $candidate, $m) === 1) {
+                return (int) $m[1];
+            }
+        }
+
+        return 0;
+    }
+
+    private function matchEpisodeForMaster(
+        MasterProgram $master,
+        string $cleanFile = '',
+        string $cleanCover = '',
+        string $rawFile = '',
+        string $rawTitle = '',
+        string $rawArtist = '',
+        string $rawIcy = ''
+    ): ?RadioProgram {
         if (! $this->hasTable('radio_programs')) {
             return null;
         }
@@ -1413,38 +1502,81 @@ class RadioPlayerService
             return null;
         }
 
-        // Si tenemos un nombre de fichero limpio, buscar si algún episodio coincide específicamente
-        if ($cleanFile !== '') {
-            foreach ($episodes as $ep) {
-                $epLive = $this->cleanMetadataForProgramMatch((string) $ep->live_title);
-                $epProg = $this->cleanMetadataForProgramMatch((string) $ep->titulo_programa);
+        $masterNameClean = $this->cleanMetadataForProgramMatch((string) ($master->name ?: $master->nombre ?: ''));
 
-                if ($epLive !== '' && strlen($epLive) >= 3 && (str_contains($cleanFile, $epLive) || str_contains($epLive, $cleanFile))) {
-                    return $ep;
-                }
-                if ($epProg !== '' && strlen($epProg) >= 3 && (str_contains($cleanFile, $epProg) || str_contains($epProg, $cleanFile))) {
-                    return $ep;
-                }
-                if ($ep->numero_episodio && preg_match('/\b' . $ep->numero_episodio . '\b/', $cleanFile)) {
-                    return $ep;
-                }
-            }
-        }
-
-        // Si tenemos carátula, buscar si coincide con la carátula del episodio
-        if ($cleanCover !== '') {
-            foreach ($episodes as $ep) {
-                foreach ([$ep->caratula_programa, $ep->imagen_episodio, $ep->live_image_url] as $img) {
-                    $imgBase = $this->cleanCoverBasename((string) $img);
-                    if ($imgBase !== '' && strlen($imgBase) >= 3 && (str_contains($cleanCover, $imgBase) || str_contains($imgBase, $cleanCover))) {
+        // 1. Coincidencia exacta por nombre de archivo MP3 (sin ruta ni extensión)
+        if ($rawFile !== '') {
+            $rawBase = pathinfo(basename(str_replace('\\', '/', $rawFile)), PATHINFO_FILENAME);
+            $rawBaseClean = $this->cleanMetadataForProgramMatch($rawBase);
+            if ($rawBaseClean !== '' && strlen($rawBaseClean) >= 4) {
+                foreach ($episodes as $ep) {
+                    $epFile = trim((string) ($ep->archivo_mp3 ?? ''));
+                    if ($epFile === '') {
+                        continue;
+                    }
+                    $epBase = pathinfo(basename(str_replace('\\', '/', $epFile)), PATHINFO_FILENAME);
+                    $epBaseClean = $this->cleanMetadataForProgramMatch($epBase);
+                    if ($epBaseClean !== '' && $epBaseClean === $rawBaseClean) {
                         return $ep;
                     }
                 }
             }
         }
 
-        // Fallback: el más reciente del master_program_id
-        return $episodes->first();
+        // 2. Coincidencia por identificador explícito de episodio (Ep. N / Episodio N / NNN.-)
+        $explicitEpNum = $this->extractExplicitEpisodeNumber($rawFile, $rawTitle, $rawArtist, $rawIcy);
+        if ($explicitEpNum > 0) {
+            $byNum = $episodes->firstWhere('numero_episodio', $explicitEpNum);
+            return $byNum ?: null; // No sustituir por el último episodio si el emitido no coincide
+        }
+
+        // 3. Coincidencia exacta por live_title específico del episodio (nunca parcial con el nombre del programa)
+        $cleanTitle = $this->cleanMetadataForProgramMatch($rawTitle);
+        foreach ($episodes as $ep) {
+            $epLive = $this->cleanMetadataForProgramMatch((string) $ep->live_title);
+            $epProg = $this->cleanMetadataForProgramMatch((string) $ep->titulo_programa);
+            if ($epLive === '' || strlen($epLive) < 4 || $epLive === $masterNameClean || $epLive === $epProg) {
+                continue;
+            }
+            if ($cleanTitle !== '' && $cleanTitle !== $masterNameClean && $cleanTitle !== $epProg && $epLive === $cleanTitle) {
+                return $ep;
+            }
+        }
+
+        // 4. Coincidencia por carátula específica del episodio (excluyendo genéricas o compartidas entre episodios/programa)
+        if ($cleanCover !== '') {
+            $masterCovers = array_filter([
+                $this->cleanCoverBasename((string) ($master->caratula_url ?? '')),
+                $this->cleanCoverBasename((string) ($master->live_image_url ?? '')),
+            ]);
+            $coverCounts = [];
+            foreach ($episodes as $ep) {
+                $seenInEp = [];
+                foreach ([$ep->imagen_episodio, $ep->live_image_url] as $img) {
+                    $imgBase = $this->cleanCoverBasename((string) $img);
+                    if ($imgBase !== '' && ! isset($seenInEp[$imgBase])) {
+                        $seenInEp[$imgBase] = true;
+                        $coverCounts[$imgBase] = ($coverCounts[$imgBase] ?? 0) + 1;
+                    }
+                }
+            }
+
+            foreach ($episodes as $ep) {
+                foreach ([$ep->imagen_episodio, $ep->live_image_url] as $img) {
+                    $imgBase = $this->cleanCoverBasename((string) $img);
+                    if ($imgBase !== '' && strlen($imgBase) >= 4
+                        && ! $this->isGenericCover($imgBase)
+                        && ! in_array($imgBase, $masterCovers, true)
+                        && ($coverCounts[$imgBase] ?? 0) === 1
+                        && (str_contains($cleanCover, $imgBase) || str_contains($imgBase, $cleanCover))) {
+                        return $ep;
+                    }
+                }
+            }
+        }
+
+        // Nunca sustituir automáticamente por el último episodio publicado
+        return null;
     }
 
     private function buildProgramFromMasterAndEpisode(MasterProgram $master, ?RadioProgram $episode, string $matchVia): Program
@@ -1472,13 +1604,13 @@ class RadioPlayerService
             'schedule' => $master->schedule,
         ]);
         $dummy->setAttribute('id', $episode ? $episode->id : $master->id);
-        $dummy->setAttribute('live_title', $episode?->live_title ?: $episode?->titulo_programa ?: ($master->name ?: $master->nombre));
+        $dummy->setAttribute('master_program_id', $master->id);
+        $dummy->setAttribute('live_title', $episode ? ($episode->live_title ?: $episode->titulo_programa ?: ($master->name ?: $master->nombre)) : null);
         $dummy->match_via = $matchVia;
         $dummy->matched_episode = $episode;
 
         return $dummy;
     }
-
     private function cleanCoverBasename(string $urlOrPath): string
     {
         $urlOrPath = trim($urlOrPath);

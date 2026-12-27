@@ -113,6 +113,19 @@ class Post extends Model
             }
         });
 
+        static::saving(static function (Post $post): void {
+            if (! Schema::hasColumn($post->getTable(), 'editorial_readiness')) {
+                return;
+            }
+            $watched = ['title', 'excerpt', 'content', 'title_en', 'excerpt_en', 'content_en', 'featured_image', 'image_fetch_error', 'source_url'];
+            if ($post->isDirty('featured_image') && trim((string) $post->featured_image) !== '' && ! $post->isDirty('image_fetch_error')) {
+                $post->image_fetch_error = null;
+            }
+            if (! $post->exists || $post->isDirty($watched)) {
+                $post->editorial_readiness = $post->computeEditorialReadiness();
+            }
+        });
+
         static::saved($bumpVersion);
         static::deleted($bumpVersion);
 
@@ -166,6 +179,10 @@ class Post extends Model
         'en_memoria_nombre',
         'image_fetch_error',
         'source_subject',
+        'title_en',
+        'excerpt_en',
+        'content_en',
+        'editorial_readiness',
     ];
 
     protected $appends = [
@@ -184,6 +201,7 @@ class Post extends Model
             'en_memoria' => 'boolean',
             'image_focal_x' => 'integer',
             'image_focal_y' => 'integer',
+            'editorial_readiness' => 'array',
         ];
     }
 
@@ -789,5 +807,252 @@ class Post extends Model
     public function pressMaterialLinks(): \Illuminate\Database\Eloquent\Relations\MorphMany
     {
         return $this->morphMany(PressMaterialLink::class, 'linkable');
+    }
+
+
+    public static function plainTextFromContent(mixed $value): string
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed !== '' && (str_starts_with($trimmed, '[') || str_starts_with($trimmed, '{'))) {
+                $decoded = json_decode($trimmed, true);
+                if (is_array($decoded)) {
+                    $value = $decoded;
+                }
+            }
+        }
+        if (is_array($value)) {
+            $parts = [];
+            foreach ($value as $block) {
+                if (is_string($block)) {
+                    $parts[] = strip_tags($block);
+                } elseif (is_array($block)) {
+                    $parts[] = strip_tags((string) ($block['text'] ?? $block['html'] ?? $block['content'] ?? ''));
+                }
+            }
+            return trim(implode("\n\n", array_filter($parts, static fn (string $p): bool => trim($p) !== '')));
+        }
+        return trim(strip_tags((string) $value));
+    }
+
+    public function hasSpanishContent(): bool
+    {
+        return trim(self::plainTextFromContent($this->content ?? '')) !== '' && trim((string) $this->title) !== '';
+    }
+
+    public function hasEnglishContent(): bool
+    {
+        return trim(self::plainTextFromContent($this->content_en ?? '')) !== '' && trim((string) $this->title_en) !== '';
+    }
+
+    public function hasBilingualContent(): bool
+    {
+        return $this->hasSpanishContent() && $this->hasEnglishContent();
+    }
+
+    public function publicExcerptEs(int $limit = 160): string
+    {
+        return self::sanitizeExcerpt((string) ($this->excerpt ?? ''), self::plainTextFromContent($this->content ?? ''), $limit);
+    }
+
+    public function computeEditorialReadiness(?EmailPostSanitizedMeta $meta = null, ?ExternalNewsIngestion $ingestion = null): array
+    {
+        $meta ??= $this->relationLoaded('sanitizedMeta') ? $this->sanitizedMeta : $this->sanitizedMeta()->first();
+        $ingestion ??= $this->exists ? ExternalNewsIngestion::query()->where('post_id', $this->id)->latest('id')->first() : null;
+
+        $esOk = $this->hasSpanishContent();
+        $enOk = $this->hasEnglishContent();
+
+        $sourceUrl = trim((string) ($this->source_url ?? ''));
+        $sourceHost = strtolower((string) parse_url($sourceUrl, PHP_URL_HOST));
+        $badSource = $sourceUrl !== '' && (
+            in_array($sourceHost, ['www.w3.org', 'w3.org', 'schema.org', 'purl.org'], true)
+            || preg_match('#(drive\.google\.com|dropbox\.com|wetransfer\.com|we\.tl|soundcloud\.com/.+/s-)#i', $sourceUrl)
+        );
+        $linksOk = ! $badSource;
+
+        $coverOk = trim((string) ($this->featured_image ?? '')) !== '' && trim((string) ($this->image_fetch_error ?? '')) === '';
+
+        $embargoActive = (bool) ($meta?->is_embargo_active ?? false);
+        $incidentReason = trim((string) ($meta?->incident_reason ?? ''));
+        $factsOk = ! $embargoActive && $incidentReason === '';
+
+        $dupMatch = $ingestion?->duplicate_of_id !== null
+            ? ['type' => 'ingestion', 'id' => (int) $ingestion->duplicate_of_id, 'reason' => "Posible duplicado de ingesta #{$ingestion->duplicate_of_id}."]
+            : $this->findPublishedDuplicate($meta);
+        $dupOk = $dupMatch === null;
+        $dupReason = $dupMatch['reason'] ?? 'OK';
+
+        $blocking = [];
+        if (! $esOk) {
+            $blocking[] = 'Falta texto editorial completo en espaÃ±ol.';
+        }
+        if (! $enOk) {
+            $blocking[] = 'Falta versiÃ³n editorial completa en inglÃ©s.';
+        }
+        if (! $factsOk) {
+            $blocking[] = $embargoActive ? 'Embargo editorial activo.' : $incidentReason;
+        }
+        if (! $coverOk) {
+            $blocking[] = trim((string) ($this->image_fetch_error ?? '')) ?: 'Falta portada asignada.';
+        }
+        if (! $linksOk) {
+            $blocking[] = "Fuente pÃºblica no vÃ¡lida o privada ({$sourceUrl}).";
+        }
+        if (! $dupOk) {
+            $blocking[] = $dupReason;
+        }
+
+        $inventory = $meta?->media_inventory;
+        $privateCount = is_array($inventory) ? count($inventory['items'] ?? $inventory) : 0;
+
+        return [
+            'section'           => $this->author_email === self::DARTH_VADER_EMAIL ? 'dv' : 'press',
+            'es'                => ['ok' => $esOk, 'reason' => $esOk ? 'OK' : 'Incompleto'],
+            'en'                => ['ok' => $enOk, 'reason' => $enOk ? 'OK' : 'Falta traducciÃ³n editorial'],
+            'facts_dates'       => ['ok' => $factsOk, 'reason' => $factsOk ? 'OK' : ($embargoActive ? 'Embargo activo' : $incidentReason)],
+            'cover'             => ['ok' => $coverOk, 'reason' => $coverOk ? 'OK' : (trim((string) ($this->image_fetch_error ?? '')) ?: 'Sin portada')],
+            'links'             => ['ok' => $linksOk, 'reason' => $linksOk ? 'OK' : 'Enlace invÃ¡lido o privado'],
+            'duplicates'        => ['ok' => $dupOk, 'reason' => $dupOk ? 'OK' : $dupReason, 'match' => $dupMatch],
+            'linked_drafts'     => $this->findLinkedDrafts($meta),
+            'private_materials' => ['count' => $privateCount],
+            'ready_to_publish'  => $blocking === [],
+            'blocking_reasons'  => $blocking,
+        ];
+    }
+
+    /**
+     * Comprueba si un borrador coincide con un Nuevo lanzamiento o noticia ya publicada,
+     * exigiendo coincidencia de artista y de lanzamiento/título para no confundir noticias distintas del mismo artista.
+     *
+     * @return array{type: string, id: int, reason: string}|null
+     */
+    public function findPublishedDuplicate(?EmailPostSanitizedMeta $meta = null): ?array
+    {
+        if ($this->is_published || $this->status === 'published') {
+            return null;
+        }
+
+        $artistRaw = trim((string) ($meta?->artist_name ?? ''));
+        $artistNorm = \Illuminate\Support\Str::slug($artistRaw, ' ');
+        $titleNorm = \Illuminate\Support\Str::slug((string) $this->title, ' ');
+        $subjectNorm = \Illuminate\Support\Str::slug((string) ($this->source_subject ?? ''), ' ');
+        $combinedTitle = trim($titleNorm . ' ' . $subjectNorm);
+        $sourceUrl = trim((string) ($this->source_url ?? ''));
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('new_releases')) {
+            $cols = array_values(array_intersect(
+                ['id', 'artist_name', 'title', 'spotify_url', 'youtube_url', 'official_url', 'is_active'],
+                \Illuminate\Support\Facades\Schema::getColumnListing('new_releases')
+            ));
+            $releases = NewRelease::query()
+                ->publiclyAccessible()
+                ->get($cols);
+
+            $urlFallback = null;
+            foreach ($releases as $rel) {
+                $relArtist = \Illuminate\Support\Str::slug((string) ($rel->artist_name ?? ''), ' ');
+                $relTitle = \Illuminate\Support\Str::slug((string) ($rel->title ?? ''), ' ');
+                $artistMatches = $relArtist !== '' && (
+                    ($artistNorm !== '' && ($artistNorm === $relArtist || str_contains($artistNorm, $relArtist) || str_contains($relArtist, $artistNorm)))
+                    || str_contains($combinedTitle, $relArtist)
+                );
+                $titleMatches = mb_strlen($relTitle) >= 5 && str_contains($combinedTitle, $relTitle);
+
+                if ($artistMatches && $titleMatches) {
+                    return [
+                        'type'   => 'new_release',
+                        'id'     => (int) $rel->id,
+                        'reason' => "Coincide con Nuevo lanzamiento #{$rel->id} ({$rel->artist_name} - {$rel->title}).",
+                    ];
+                }
+
+                $sameUrl = $sourceUrl !== '' && in_array($sourceUrl, array_filter([
+                    $rel->spotify_url ?? null,
+                    $rel->youtube_url ?? null,
+                    $rel->official_url ?? null,
+                ]), true);
+                if ($sameUrl && $urlFallback === null && ($artistNorm === '' || $relArtist === '' || $artistMatches)) {
+                    $urlFallback = [
+                        'type'   => 'new_release',
+                        'id'     => (int) $rel->id,
+                        'reason' => "Coincide con Nuevo lanzamiento #{$rel->id} ({$rel->artist_name} - {$rel->title}).",
+                    ];
+                }
+            }
+            if ($urlFallback !== null) {
+                return $urlFallback;
+            }
+        }
+
+        if ($this->exists && $titleNorm !== '' && mb_strlen($titleNorm) >= 12) {
+            $dupPost = self::query()
+                ->where('id', '!=', $this->id)
+                ->where('is_published', true)
+                ->where('status', 'published')
+                ->where(function ($q) use ($sourceUrl) {
+                    if ($sourceUrl !== '') {
+                        $q->where('source_url', $sourceUrl);
+                    } else {
+                        $q->whereRaw('1 = 0');
+                    }
+                })
+                ->first(['id', 'title']);
+
+            if ($dupPost) {
+                return [
+                    'type'   => 'post',
+                    'id'     => (int) $dupPost->id,
+                    'reason' => "Coincide con noticia ya publicada #{$dupPost->id} ({$dupPost->title}).",
+                ];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Vincula borradores coincidentes (p. ej. NewRelease en pending_review u otro Post en borrador)
+     * para coordinar una pieza principal sin presentarlos como ya publicados.
+     *
+     * @return array<int, array{type: string, id: int, label: string}>
+     */
+    public function findLinkedDrafts(?EmailPostSanitizedMeta $meta = null): array
+    {
+        if ($this->is_published || $this->status === 'published') {
+            return [];
+        }
+
+        $linked = [];
+        $artistNorm = \Illuminate\Support\Str::slug((string) ($meta?->artist_name ?? ''), ' ');
+        $titleNorm = \Illuminate\Support\Str::slug((string) $this->title, ' ');
+        $subjectNorm = \Illuminate\Support\Str::slug((string) ($this->source_subject ?? ''), ' ');
+        $combinedTitle = trim($titleNorm . ' ' . $subjectNorm);
+
+        if (\Illuminate\Support\Facades\Schema::hasTable('new_releases')) {
+            $nonPublicIds = NewRelease::query()
+                ->whereNotIn('id', NewRelease::query()->publiclyAccessible()->select('id'))
+                ->get(['id', 'artist_name', 'title', 'review_status']);
+
+            foreach ($nonPublicIds as $rel) {
+                $relArtist = \Illuminate\Support\Str::slug((string) ($rel->artist_name ?? ''), ' ');
+                $relTitle = \Illuminate\Support\Str::slug((string) ($rel->title ?? ''), ' ');
+                $artistMatches = $relArtist !== '' && (
+                    ($artistNorm !== '' && ($artistNorm === $relArtist || str_contains($artistNorm, $relArtist) || str_contains($relArtist, $artistNorm)))
+                    || str_contains($combinedTitle, $relArtist)
+                );
+                $titleMatches = mb_strlen($relTitle) >= 5 && str_contains($combinedTitle, $relTitle);
+
+                if ($artistMatches && $titleMatches) {
+                    $linked[] = [
+                        'type'  => 'new_release_draft',
+                        'id'    => (int) $rel->id,
+                        'label' => "Borrador coincidente NewRelease #{$rel->id} ({$rel->artist_name} - {$rel->title}, estado=" . ($rel->review_status ?? 'pendiente') . ').',
+                    ];
+                }
+            }
+        }
+
+        return $linked;
     }
 }

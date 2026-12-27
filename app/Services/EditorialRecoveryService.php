@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\EmailPostSanitizedMeta;
+use App\Models\ExternalNewsIngestion;
 use App\Models\Post;
+use App\Models\PressMaterialLink;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -27,8 +29,11 @@ class EditorialRecoveryService
     public function __construct(
         protected EditorialImageService $imageService,
         protected DvAutoPublishPolicy $autoPublishPolicy,
-        protected AuditTrailService $auditTrail
-    ) {}
+        protected AuditTrailService $auditTrail,
+        protected ?PromotionalAutoPublishPolicy $promoPolicy = null
+    ) {
+        $this->promoPolicy ??= app(PromotionalAutoPublishPolicy::class);
+    }
 
     /**
      * Reevalúa una única pieza existente respetando concurrencia, decisiones manuales,
@@ -131,9 +136,99 @@ class EditorialRecoveryService
             $reusedFromCache = false;
             $structuredImageMeta = null;
 
-            // 3. Paso A: Recuperación técnica de imagen (solo si falta portada y existe URL candidata acreditable)
-            $hasCover = ! empty($post->featured_image);
+            // 3. Paso A: Validar portada existente (no basta texto no vacío) y recuperar si falta o está rota
+            $coverValidation = $this->validateExistingCover($post);
+            $hasCover = $coverValidation['valid'];
             $candidateUrl = trim((string) ($meta->image_candidate_url ?? ''));
+
+            if ($hasCover) {
+                $cleanedIncident = $this->stripImagePendingBlocker((string) ($meta->incident_reason ?? ''));
+                $incidentChanged = $cleanedIncident !== trim((string) ($meta->incident_reason ?? ''));
+                if (! empty($post->image_fetch_error) || $incidentChanged || $meta->image_recovery_status !== self::STATUS_RECOVERED) {
+                    $post->image_fetch_error = null;
+                    $post->save();
+                    $meta->incident_reason = $cleanedIncident !== '' ? $cleanedIncident : null;
+                    $meta->image_recovery_status = self::STATUS_RECOVERED;
+                    $meta->image_recovery_last_error = null;
+                    $meta->image_recovery_next_retry_at = null;
+                    $meta->save();
+                }
+            } elseif (! empty($post->featured_image)) {
+                // Portada existente rota o no válida: conservar bloqueo y registrar motivo antes de intentar recuperar
+                $post->image_fetch_error = $coverValidation['reason'] ?? 'Portada existente no disponible o inválida.';
+                $post->save();
+            }
+
+            $isRestrictedForPublicCover = (bool) $meta->is_embargo_active
+                || in_array($meta->security_status, ['held_embargo', 'held_security', 'rejected'], true);
+
+            if (! $hasCover && $isRestrictedForPublicCover) {
+                return [
+                    'post_id'            => $post->id,
+                    'outcome'            => 'embargo_or_restricted',
+                    'image_recovered'    => false,
+                    'reused_from_cache'  => false,
+                    'published'          => false,
+                    'next_retry_at'      => null,
+                    'remaining_blockers' => ['Pieza bajo embargo o restricción editorial; recuperación pública bloqueada.'],
+                    'message'            => 'Recuperación de portada omitida por embargo o restricción editorial.',
+                ];
+            }
+
+            if (! $hasCover && $candidateUrl === '') {
+                $recoveredFromMaterial = $this->tryRecoverFromDownloadedPressMaterials($post, $meta, $now);
+                if ($recoveredFromMaterial['recovered']) {
+                    $hasCover = true;
+                    $imageRecovered = true;
+                    $reusedFromCache = true;
+                } else {
+                    $dupBeforeDownload = $post->findPublishedDuplicate($meta);
+                    $skipDownloadForDuplicate = $dupBeforeDownload !== null
+                        && ($meta->image_recovery_attempts > 0 || ($meta->image_recovery_next_retry_at && $meta->image_recovery_next_retry_at->isFuture()));
+                    $recoveredFromDiscovery = $skipDownloadForDuplicate
+                        ? ['recovered' => false, 'had_sources' => false]
+                        : $this->tryDiscoverFromSourceUrls($post, $meta, $now);
+                    if ($recoveredFromDiscovery['recovered']) {
+                        $hasCover = true;
+                        $imageRecovered = true;
+                    } elseif (! ($recoveredFromDiscovery['had_sources'] ?? false)) {
+                        // Sin materiales ni URLs utilizables: registrar intento y programar espera para no atascar el lote
+                        $meta->image_recovery_attempts = (int) $meta->image_recovery_attempts + 1;
+                        $meta->image_recovery_last_attempt_at = $now->copy()->timezone(config('app.timezone', 'Europe/Madrid'));
+                        if ($meta->image_recovery_attempts >= EditorialImageService::MAX_RECOVERY_ATTEMPTS) {
+                            $meta->image_recovery_status = self::STATUS_EXHAUSTED;
+                            $meta->image_recovery_next_retry_at = null;
+                            $meta->image_recovery_last_error = 'Sin fuentes de portada utilizables (materiales ni URLs).';
+                            $meta->save();
+                            return [
+                                'post_id'            => $post->id,
+                                'outcome'            => 'image_permanent_failure',
+                                'image_recovered'    => false,
+                                'reused_from_cache'  => false,
+                                'published'          => false,
+                                'next_retry_at'      => null,
+                                'remaining_blockers' => ['Sin fuentes de portada utilizables; reintentos agotados.'],
+                                'message'            => 'Sin fuentes de portada utilizables; marcado como agotado.',
+                            ];
+                        }
+                        $nextRetry = $now->copy()->addMinutes(30);
+                        $meta->image_recovery_status = self::STATUS_PENDING_RETRY;
+                        $meta->image_recovery_next_retry_at = $nextRetry->copy()->timezone(config('app.timezone', 'Europe/Madrid'));
+                        $meta->image_recovery_last_error = 'Sin fuentes de portada utilizables en este intento.';
+                        $meta->save();
+                        return [
+                            'post_id'            => $post->id,
+                            'outcome'            => 'image_retry_scheduled',
+                            'image_recovered'    => false,
+                            'reused_from_cache'  => false,
+                            'published'          => false,
+                            'next_retry_at'      => $nextRetry->toIso8601String(),
+                            'remaining_blockers' => ['Sin fuentes de portada utilizables; reprogramado para evitar atasco.'],
+                            'message'            => 'Sin fuentes utilizables; reprogramado para ' . $nextRetry->format('d/m/Y H:i'),
+                        ];
+                    }
+                }
+            }
 
             if (! $hasCover && $candidateUrl !== '') {
                 // En automático, respetar ventana de espera y límite de reintentos
@@ -377,6 +472,117 @@ class EditorialRecoveryService
                     $meta->security_status = 'needs_review';
                     $meta->save();
                 }
+            } elseif (
+                ! $isManualAction
+                && $attemptAutoPublish
+                && empty($remainingBlockers)
+                && $post->author_email !== Post::DARTH_VADER_EMAIL
+                && trim((string) ($meta->sender_email ?? '')) !== ''
+            ) {
+                $settings = \App\Models\ThemeSetting::current();
+                $postsLimit = max(1, (int) ($settings->email_daily_posts_limit ?? ExternalNewsIntakeService::DEFAULT_EFFECTIVE_DAILY_POSTS_LIMIT));
+                $dayStart = $now->copy()->timezone('Europe/Madrid')->startOfDay()->setTimezone(config('app.timezone', 'Europe/Madrid'));
+                $dayEnd = $now->copy()->timezone('Europe/Madrid')->endOfDay()->setTimezone(config('app.timezone', 'Europe/Madrid'));
+                $postsPublishedToday = Post::query()
+                    ->fromApprovedPromotionalEmail()
+                    ->where('is_published', true)
+                    ->where('status', 'published')
+                    ->whereBetween('published_at', [$dayStart, $dayEnd])
+                    ->count();
+
+                $nonImageIncident = $this->stripImagePendingBlocker((string) ($meta->incident_reason ?? ''));
+                if ($nonImageIncident !== '') {
+                    $remainingBlockers[] = $nonImageIncident;
+                }
+
+                $linkedIngestion = ExternalNewsIngestion::query()->where('post_id', $post->id)->first();
+                if ($linkedIngestion) {
+                    if (in_array($linkedIngestion->result_status, ['held_security', 'held_embargo'], true)) {
+                        $remainingBlockers[] = 'Ingesta retenida (' . $linkedIngestion->result_status . ').';
+                    } elseif ($linkedIngestion->result_status === 'held_review') {
+                        $ingBlock = $this->stripImagePendingBlocker((string) ($linkedIngestion->block_reason ?? ''));
+                        if ($ingBlock !== '') {
+                            $remainingBlockers[] = $ingBlock;
+                        }
+                    }
+                }
+
+                $readiness = $post->computeEditorialReadiness($meta);
+                $post->editorial_readiness = $readiness;
+                $post->save();
+
+                if ($remainingBlockers !== []) {
+                    // Conserva retención por incidencias ajenas a portada o ingesta held_review
+                } elseif ($postsPublishedToday >= $postsLimit) {
+                    $remainingBlockers[] = "Límite diario de publicaciones alcanzado ({$postsPublishedToday}/{$postsLimit}).";
+                } elseif (empty($readiness['ready_to_publish'])) {
+                    $remainingBlockers = array_values(array_unique(array_merge(
+                        $remainingBlockers,
+                        (array) ($readiness['blocking_reasons'] ?? ['La pieza no cumple todos los requisitos editoriales.'])
+                    )));
+                } else {
+                    $ingestion = ExternalNewsIngestion::query()->where('post_id', $post->id)->first();
+                    $allowFirstTimeBand = ($ingestion?->sender_type === 'first_time_band');
+                    $promoDecision = $this->promoPolicy->evaluate($post, [
+                        'sender_email'          => (string) $meta->sender_email,
+                        'allow_first_time_band' => $allowFirstTimeBand,
+                        'band_source_name'      => $meta->artist_name ? "Banda verificada por mensaje: {$meta->artist_name}" : 'Banda verificada por mensaje',
+                        'is_spoofing'           => false,
+                        'is_embargo_active'     => (bool) $meta->is_embargo_active,
+                        'embargo_until'         => $meta->embargo_until,
+                        'settings'              => $settings,
+                    ]);
+
+                    if (! empty($promoDecision['can_auto_publish'])) {
+                        DB::transaction(function () use ($post, $meta, $promoDecision, $now, $readiness) {
+                            $before = $post->getOriginal();
+                            $pubAt = $now->copy()->timezone(config('app.timezone', 'Europe/Madrid'));
+                            $post->status = 'published';
+                            $post->is_published = true;
+                            $post->published_at = $pubAt;
+                            $post->editorial_readiness = $readiness;
+                            $post->save();
+
+                            $meta->approved_at = $pubAt;
+                            $meta->approved_by = null;
+                            $meta->security_status = 'passed';
+                            $meta->incident_reason = null;
+                            $meta->editorial_notes = trim(($meta->editorial_notes ? $meta->editorial_notes . "\n" : '') . '[AUTO_PUBLICADO_PRENSA_TRAS_RECUPERACION ' . $now->format('d/m/Y H:i') . '] Cumple política promocional vigente.');
+                            $meta->save();
+
+                            ExternalNewsIngestion::query()
+                                ->where('post_id', $post->id)
+                                ->where('result_status', 'held_review')
+                                ->update(['result_status' => 'published', 'block_reason' => null]);
+
+                            $this->auditTrail->recordModel(
+                                event: 'editorial_auto_policy_published',
+                                model: $post,
+                                before: $before,
+                                after: $post->getAttributes(),
+                                context: [
+                                    'action' => 'recovery_press_auto_policy_publish',
+                                    'source' => $promoDecision['source_name'] ?? $meta->sender_email,
+                                ]
+                            );
+                        });
+
+                        return [
+                            'post_id'            => $post->id,
+                            'outcome'            => 'published_by_policy',
+                            'image_recovered'    => $imageRecovered,
+                            'reused_from_cache'  => $reusedFromCache,
+                            'published'          => true,
+                            'next_retry_at'      => null,
+                            'remaining_blockers' => [],
+                            'message'            => 'Imagen recuperada y noticia de prensa publicada automáticamente por cumplir la política vigente.',
+                        ];
+                    }
+
+                    if (! empty($promoDecision['block_reason'])) {
+                        $remainingBlockers[] = (string) $promoDecision['block_reason'];
+                    }
+                }
             } elseif (! empty($meta->incident_reason)) {
                 $remainingBlockers[] = (string) $meta->incident_reason;
             }
@@ -390,6 +596,14 @@ class EditorialRecoveryService
                 : (empty($remainingBlockers)
                     ? 'Sin fallos técnicos pendientes de recuperación.'
                     : 'Pendiente de decisión editorial: ' . implode(' | ', $remainingBlockers));
+
+            $readinessNow = $post->computeEditorialReadiness($meta);
+            $post->editorial_readiness = $readinessNow;
+            $post->save();
+            $remainingBlockers = array_values(array_unique(array_merge(
+                $remainingBlockers,
+                (array) ($readinessNow['blocking_reasons'] ?? [])
+            )));
 
             return [
                 'post_id'            => $post->id,
@@ -415,21 +629,44 @@ class EditorialRecoveryService
     {
         $now = $referenceNow ? $referenceNow->copy() : Carbon::now('Europe/Madrid');
         $limit = max(1, min(25, $limit));
+        $settings = \App\Models\ThemeSetting::current();
+
+        $cutoff = $settings->external_news_intake_started_at?->copy()->setTimezone(config('app.timezone', 'UTC'));
 
         $candidates = Post::query()
             ->with('sanitizedMeta')
             ->where('status', 'draft')
             ->where(fn ($q) => $q->whereNull('is_published')->orWhere('is_published', false))
-            ->whereHas('sanitizedMeta', function ($q) use ($now) {
-                $q->where('image_recovery_status', self::STATUS_PENDING_RETRY)
-                  ->whereNotNull('image_candidate_url')
-                  ->where('image_candidate_url', '!=', '')
+            ->whereHas('sanitizedMeta', function ($q) use ($now, $cutoff) {
+                $q->where(function ($st) {
+                    $st->where('image_recovery_status', self::STATUS_PENDING_RETRY)
+                       ->orWhereNull('image_recovery_status');
+                })
+                  ->where(function ($sec) {
+                      $sec->whereNull('security_status')
+                          ->orWhere('security_status', '!=', 'rejected');
+                  })
                   ->where('image_recovery_attempts', '<', EditorialImageService::MAX_RECOVERY_ATTEMPTS)
                   ->whereNull('manually_modified_at')
                   ->where(function ($t) use ($now) {
-                    $t->whereNull('image_recovery_next_retry_at')
-                      ->orWhere('image_recovery_next_retry_at', '<=', $now->copy()->timezone(config('app.timezone', 'Europe/Madrid')));
+                      $t->whereNull('image_recovery_next_retry_at')
+                        ->orWhere('image_recovery_next_retry_at', '<=', $now->copy()->timezone(config('app.timezone', 'Europe/Madrid')));
+                  })
+                  ->when($cutoff !== null, function ($qCutoff) use ($cutoff) {
+                      $qCutoff->where(function ($inner) use ($cutoff) {
+                          $inner->where('received_at', '>=', $cutoff)
+                                ->orWhere(function ($noRec) use ($cutoff) {
+                                    $noRec->whereNull('received_at')->where('created_at', '>=', $cutoff);
+                                });
+                      });
                   });
+            })
+            ->where(function ($q) {
+                $imgCol = Schema::hasColumn('posts', 'featured_image_path') ? 'featured_image_path' : 'featured_image';
+                $q->whereNull($imgCol)
+                  ->orWhere($imgCol, '')
+                  ->orWhereNotNull('image_fetch_error')
+                  ->orWhereHas('sanitizedMeta', fn ($m) => $m->where('image_recovery_status', self::STATUS_PENDING_RETRY));
             })
             ->orderByDesc('id')
             ->limit($limit)
@@ -483,12 +720,285 @@ class EditorialRecoveryService
             if ($part === '') {
                 continue;
             }
-            if (str_starts_with($part, '[IMAGEN_PENDIENTE]') || str_contains(mb_strtolower($part), 'http 429 al descargar imagen')) {
+            $lowerPart = mb_strtolower($part);
+            if (
+                str_starts_with($part, '[IMAGEN_PENDIENTE]')
+                || str_contains($lowerPart, 'http 429 al descargar imagen')
+                || str_contains($lowerPart, 'sin portada')
+                || str_contains($lowerPart, 'pendiente de portada')
+                || str_contains($lowerPart, 'falta portada')
+                || str_contains($lowerPart, 'sin imagen utilizable')
+                || str_contains($lowerPart, 'no dispone de una imagen de portada utilizable')
+            ) {
                 continue;
             }
             $kept[] = $part;
         }
 
         return implode(' | ', $kept);
+    }
+
+    /**
+     * Intenta recuperar la portada desde materiales de prensa ya descargados y verificados en disco privado.
+     *
+     * @return array{recovered: bool}
+     */
+    protected function validateExistingCover(Post $post): array
+    {
+        $url = trim((string) ($post->featured_image ?? ''));
+        if ($url === '') {
+            return ['valid' => false, 'reason' => 'Sin portada asignada.'];
+        }
+
+        $safety = app(EmailSafetyValidator::class)->validatePublishableCoverImage($url);
+        if (! ($safety['is_safe'] ?? false)) {
+            return ['valid' => false, 'reason' => (string) ($safety['violation'] ?? 'Portada existente rechazada por seguridad.')];
+        }
+
+        if (str_starts_with($url, '/storage/')) {
+            $rel = ltrim(substr($url, strlen('/storage/')), '/');
+            $disk = \Illuminate\Support\Facades\Storage::disk('public');
+            if (! $disk->exists($rel)) {
+                return ['valid' => false, 'reason' => 'La portada local no existe en almacenamiento.'];
+            }
+            $bytes = $disk->get($rel);
+            $info = is_string($bytes) ? @getimagesizefromstring($bytes) : false;
+            if ($info === false || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) {
+                return ['valid' => false, 'reason' => 'El archivo de portada local no es una imagen válida.'];
+            }
+            return ['valid' => true, 'reason' => null];
+        }
+
+        if (str_starts_with(strtolower($url), 'http://') || str_starts_with(strtolower($url), 'https://')) {
+            $maxBytes = 262144;
+            try {
+                $resp = \Illuminate\Support\Facades\Http::connectTimeout(4)
+                    ->timeout(8)
+                    ->withoutRedirecting()
+                    ->withOptions(['stream' => true])
+                    ->withHeaders(['Range' => 'bytes=0-' . ($maxBytes - 1)])
+                    ->get($url);
+
+                if ($resp->status() >= 300 && $resp->status() < 400) {
+                    return ['valid' => false, 'reason' => 'Redirección no permitida al validar la portada remota (HTTP ' . $resp->status() . ').'];
+                }
+                if (! $resp->successful()) {
+                    return ['valid' => false, 'reason' => 'La portada remota no responde correctamente (HTTP ' . $resp->status() . ').'];
+                }
+                $ct = strtolower(trim(explode(';', (string) $resp->header('Content-Type'))[0]));
+                if ($ct === '' || ! str_starts_with($ct, 'image/')) {
+                    return ['valid' => false, 'reason' => 'La portada remota no declara un Content-Type de imagen válido.'];
+                }
+
+                $contentLengthHeader = $resp->header('Content-Length');
+                if ($contentLengthHeader !== null && is_numeric($contentLengthHeader) && (int) $contentLengthHeader > $maxBytes) {
+                    return ['valid' => false, 'reason' => 'La portada remota supera el límite máximo de descarga permitido (' . $maxBytes . ' bytes).'];
+                }
+
+                $stream = $resp->toPsrResponse()->getBody();
+                if ($stream->isSeekable()) {
+                    $stream->rewind();
+                }
+
+                $body = '';
+                $exceeded = false;
+                try {
+                    while (! $stream->eof()) {
+                        $remaining = ($maxBytes + 1) - strlen($body);
+                        if ($remaining <= 0) {
+                            $exceeded = true;
+                            break;
+                        }
+                        $chunk = $stream->read(min(8192, $remaining));
+                        if ($chunk === '') {
+                            break;
+                        }
+                        $body .= $chunk;
+                        if (strlen($body) > $maxBytes) {
+                            $exceeded = true;
+                            break;
+                        }
+                    }
+                } finally {
+                    $stream->close();
+                }
+
+                if ($exceeded) {
+                    return ['valid' => false, 'reason' => 'Transferencia interrumpida: la respuesta remota superó el límite de ' . $maxBytes . ' bytes.'];
+                }
+                if ($body === '') {
+                    return ['valid' => false, 'reason' => 'La portada remota devolvió una respuesta vacía.'];
+                }
+
+                $info = @getimagesizefromstring($body);
+                if ($info === false || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP, IMAGETYPE_GIF], true)) {
+                    return ['valid' => false, 'reason' => 'El contenido remoto no corresponde a una imagen real (posible HTML o archivo corrupto).'];
+                }
+                return ['valid' => true, 'reason' => null];
+            } catch (\Throwable $e) {
+                return ['valid' => false, 'reason' => 'No se pudo verificar la portada remota: ' . Str::limit($e->getMessage(), 120, '')];
+            }
+        }
+
+        return ['valid' => false, 'reason' => 'Ruta de portada no verificable.'];
+    }
+
+    /**
+     * Intenta recuperar la portada desde materiales de prensa ya descargados y verificados en disco privado.
+     *
+     * @return array{recovered: bool}
+     */
+    /**
+     * Intenta recuperar la portada desde materiales de prensa ya descargados y verificados en disco privado.
+     * Valida contenido binario real, dimensiones, tamaño, restricciones/embargos y escritura pública antes de asignar.
+     *
+     * @return array{recovered: bool}
+     */
+    protected function tryRecoverFromDownloadedPressMaterials(Post $post, EmailPostSanitizedMeta $meta, Carbon $now): array
+    {
+        // Respetar embargos activos y piezas restringidas
+        if ($meta->is_embargo_active || in_array($meta->security_status, ['held_embargo', 'held_security', 'rejected'], true)) {
+            return ['recovered' => false];
+        }
+
+        $ingestionIds = ExternalNewsIngestion::query()->where('post_id', $post->id)->pluck('id');
+        $links = PressMaterialLink::query()
+            ->where('status', PressMaterialLink::STATUS_DOWNLOADED_VERIFIED)
+            ->where('requires_manual_selection', false)
+            ->where(function ($q) use ($post, $ingestionIds): void {
+                $q->where(function ($q1) use ($post): void {
+                    $q1->where('linkable_type', Post::class)->where('linkable_id', $post->id);
+                });
+                if ($ingestionIds->isNotEmpty()) {
+                    $q->orWhere(function ($q2) use ($ingestionIds): void {
+                        $q2->where('linkable_type', ExternalNewsIngestion::class)->whereIn('linkable_id', $ingestionIds);
+                    });
+                }
+            })
+            ->orderBy('id')
+            ->get();
+
+        foreach ($links as $link) {
+            $diskName = (string) ($link->storage_disk ?: 'r2_private');
+            $storagePath = trim((string) ($link->storage_path ?? ''));
+            if ($storagePath === '') {
+                continue;
+            }
+            try {
+                $disk = \Illuminate\Support\Facades\Storage::disk($diskName);
+                if (! $disk->exists($storagePath)) {
+                    continue;
+                }
+                $bytes = $disk->get($storagePath);
+                $len = is_string($bytes) ? strlen($bytes) : 0;
+                if ($len === 0 || $len > 6 * 1024 * 1024) {
+                    continue;
+                }
+
+                // Validar contenido binario real y dimensiones mínimas (no confiar solo en extensión)
+                $info = @getimagesizefromstring($bytes);
+                if ($info === false || ! in_array($info[2], [IMAGETYPE_JPEG, IMAGETYPE_PNG, IMAGETYPE_WEBP], true)) {
+                    continue;
+                }
+                if (($info[0] ?? 0) < 200 || ($info[1] ?? 0) < 200) {
+                    continue;
+                }
+
+                $extFinal = match ($info[2]) {
+                    IMAGETYPE_PNG  => 'png',
+                    IMAGETYPE_WEBP => 'webp',
+                    default        => 'jpg',
+                };
+                $publicRel = 'catalog/posts/recovered-' . $post->id . '-' . substr(sha1($bytes), 0, 12) . '.' . $extFinal;
+                $targetDisk = config('filesystems.disks.r2.bucket') ? 'r2' : 'public';
+                $target = \Illuminate\Support\Facades\Storage::disk($targetDisk);
+
+                // Verificar que la escritura pública terminó correctamente antes de asignar la portada
+                $written = $target->put($publicRel, $bytes, ['visibility' => 'public']);
+                if (! $written || ! $target->exists($publicRel) || $target->size($publicRel) !== $len) {
+                    continue;
+                }
+
+                $publicUrl = $targetDisk === 'r2'
+                    ? rtrim((string) config('filesystems.disks.r2.url', ''), '/') . '/' . ltrim($publicRel, '/')
+                    : '/storage/' . ltrim($publicRel, '/');
+
+                $post->featured_image = $publicUrl;
+                $post->image_source = 'press_material';
+                $post->image_fetch_error = null;
+                $post->save();
+
+                $cleanedIncident = $this->stripImagePendingBlocker((string) ($meta->incident_reason ?? ''));
+                $meta->incident_reason = $cleanedIncident !== '' ? $cleanedIncident : null;
+                $meta->image_recovery_status = self::STATUS_RECOVERED;
+                $meta->image_recovery_last_error = null;
+                $meta->image_recovery_next_retry_at = null;
+                $stamp = '[IMAGEN_RECUPERADA_MATERIAL ' . $now->format('d/m/Y H:i') . ']';
+                $meta->editorial_notes = trim(($meta->editorial_notes ? $meta->editorial_notes . "\n" : '') . $stamp);
+                $meta->save();
+
+                return ['recovered' => true];
+            } catch (\Throwable $e) {
+                Log::warning('EditorialRecoveryService: Error al promocionar material descargado como portada.', [
+                    'post_id' => $post->id,
+                    'link_id' => $link->id,
+                    'error'   => $e->getMessage(),
+                ]);
+            }
+        }
+
+        return ['recovered' => false];
+    }
+
+    protected function tryDiscoverFromSourceUrls(Post $post, EmailPostSanitizedMeta $meta, Carbon $now): array
+    {
+        $urls = array_values(array_unique(array_filter(array_merge(
+            [$post->source_url],
+            is_array($meta->approved_urls) ? $meta->approved_urls : []
+        ), static fn ($u): bool => is_string($u) && trim($u) !== '')));
+
+        if ($urls === []) {
+            return ['recovered' => false, 'had_sources' => false];
+        }
+
+        $resolver = app(PostImageResolver::class);
+        $lastError = null;
+        foreach ($urls as $url) {
+            $host = strtolower((string) parse_url($url, PHP_URL_HOST));
+            if (in_array($host, ['www.w3.org', 'w3.org', 'schema.org', 'purl.org'], true)) {
+                continue;
+            }
+            $details = $resolver->resolveFromOgImageWithDetails($url);
+            if (! empty($details['url'])) {
+                $post->featured_image = $details['url'];
+                $post->image_source = 'source_url';
+                $post->image_fetch_error = null;
+                $post->save();
+
+                $cleanedIncident = $this->stripImagePendingBlocker((string) ($meta->incident_reason ?? ''));
+                $meta->incident_reason = $cleanedIncident !== '' ? $cleanedIncident : null;
+                $meta->image_recovery_status = self::STATUS_RECOVERED;
+                $meta->image_recovery_last_error = null;
+                $meta->image_recovery_next_retry_at = null;
+                $meta->image_recovery_attempts = (int) $meta->image_recovery_attempts + 1;
+                $meta->image_recovery_last_attempt_at = $now->copy()->timezone(config('app.timezone', 'Europe/Madrid'));
+                $meta->save();
+
+                return ['recovered' => true, 'had_sources' => true];
+            }
+            $lastError = $details['error_reason'] ?? $lastError;
+        }
+
+        if ($lastError !== null) {
+            $meta->image_recovery_attempts = (int) $meta->image_recovery_attempts + 1;
+            $meta->image_recovery_last_attempt_at = $now->copy()->timezone(config('app.timezone', 'Europe/Madrid'));
+            $meta->image_recovery_last_error = Str::limit($lastError, 480, '');
+            $meta->image_recovery_status = self::STATUS_PENDING_RETRY;
+            $meta->image_recovery_next_retry_at = $now->copy()->addMinutes(15);
+            $meta->save();
+            return ['recovered' => false, 'had_sources' => true];
+        }
+
+        return ['recovered' => false, 'had_sources' => false];
     }
 }

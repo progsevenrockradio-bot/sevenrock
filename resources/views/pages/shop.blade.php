@@ -1,6 +1,6 @@
 <x-layouts.site title="Seven Rock Radio - Tienda" description="Tienda oficial de Seven Rock Radio. Camisetas, merch y productos oficiales de tus bandas favoritas de rock.">
     @php $ui = $themeAppearance['ui_texts']; @endphp
-    <x-sections.page-heading title="" />
+    <x-sections.page-heading title="Tienda" />
 
     {{-- P0-1: Toast compartido con product-single --}}
     @once

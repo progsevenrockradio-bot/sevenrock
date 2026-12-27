@@ -383,6 +383,9 @@ class PostController extends Controller
             ],
             'author' => ['nullable', 'string', 'max:255'],
             'excerpt' => ['nullable', 'string'],
+            'title_en' => ['nullable', 'string', 'max:255'],
+            'excerpt_en' => ['nullable', 'string'],
+            'content_en_text' => ['nullable', 'string'],
             'content_text' => ['nullable', 'string'],
             'content_blocks' => ['nullable', 'string'],
             'content' => ['nullable'],
@@ -464,6 +467,11 @@ class PostController extends Controller
         }
 
         $validated['content'] = WordPressContent::toRenderableBlocks($contentSource);
+        if (array_key_exists('content_en_text', $validated)) {
+            $enText = trim((string) ($validated['content_en_text'] ?? ''));
+            $validated['content_en'] = $enText !== '' ? WordPressContent::toRenderableBlocks($enText) : null;
+            unset($validated['content_en_text']);
+        }
         $categories = $this->splitCsv((string) ($validated['categories_text'] ?? ''));
         $requestedType = trim((string) ($validated['editorial_type'] ?? ''));
 

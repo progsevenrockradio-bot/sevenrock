@@ -6,19 +6,16 @@
     }
 </style>
 @endpush
-<section id="enviar-material" aria-labelledby="press-form-heading" class="mt-12 border-t border-base-300 pt-10 scroll-mt-28"
+<section id="enviar-material" aria-labelledby="press-form-heading" class="min-w-0 pt-6 scroll-mt-28"
     x-data="{ stopWatching: null, init() { const observer = new IntersectionObserver(([entry]) => document.documentElement.classList.toggle('press-form-in-view', entry.isIntersecting)); observer.observe(this.$el); this.stopWatching = () => observer.disconnect(); }, destroy() { this.stopWatching?.(); document.documentElement.classList.remove('press-form-in-view'); } }">
-    <h2 id="press-form-heading" class="font-display text-2xl font-semibold uppercase sm:text-3xl">Envía tu noticia <span class="text-primary">desde aquí</span></h2>
-    <p class="mt-4 max-w-[72ch] leading-relaxed text-base-content/80">Una novedad por envío. El equipo editorial revisará el material y decidirá si lo publica; si lo hace, redactará su propio texto. Los archivos adjuntos y los enlaces privados son solo para el equipo editorial y no se publican.</p>
+    <h2 id="press-form-heading" class="sr-only">Formulario de envío de noticias</h2>
+    <p class="max-w-[75ch] text-sm leading-relaxed text-base-content/80">Una novedad por envío. El equipo editorial revisará el material y decidirá si lo publica; si lo hace, redactará su propio texto. Los archivos adjuntos y los enlaces privados son solo para el equipo editorial y no se publican.</p>
     @if(session('press_submission_received'))
         <div role="status" class="mt-6 rounded-[var(--radius-box)] border border-success bg-success/10 p-5 text-base-content">
             <p class="font-semibold">Material recibido y guardado.</p>
             <p class="mt-2 break-all">Tu referencia: {{ session('press_submission_received') }}.</p>
             <p class="mt-2">Está pendiente de revisión editorial. El envío no garantiza publicación ni emisión. Si necesitas corregir algo, escríbenos con esta referencia.</p>
         </div>
-    @endif
-    @if(session('press_email_verified'))
-        <p role="status" class="mt-6 text-success">Correo confirmado. Podremos avisarte cuando tu material se publique.</p>
     @endif
     @if($errors->any())
         <div role="alert" tabindex="-1" class="mt-6 rounded-[var(--radius-box)] border border-error p-5 text-error">
@@ -29,9 +26,9 @@
     @endif
     @php($pressService = app(\App\Services\PressSubmissionService::class))
     @unless($pressService->ready())
-        <p class="mt-6 border border-base-300 bg-base-200 p-4 leading-relaxed">Estamos preparando la recepción privada de archivos. Mientras tanto, envía tu material a <a href="mailto:sevenrockradio@gmail.com" class="font-semibold underline underline-offset-4">sevenrockradio@gmail.com</a>. Este formulario todavía no admite envíos.</p>
+        <p class="mt-6 border border-base-300 bg-base-200 p-4 leading-relaxed">Estamos preparando la recepción privada de archivos. Mientras tanto, envía tu material a <a href="mailto:press.sevenrockradio@gmail.com" class="font-semibold underline underline-offset-4">press.sevenrockradio@gmail.com</a>. Este formulario todavía no admite envíos.</p>
     @endunless
-    <form method="POST" action="{{ route('press-submissions.store') }}" enctype="multipart/form-data" class="mt-8 max-w-[880px]" x-data="{ sending: false }" x-on:submit="sending = true">
+    <form method="POST" action="{{ route('press-submissions.store') }}" enctype="multipart/form-data" class="mt-8" x-data="{ sending: false }" x-on:submit="sending = true">
         @csrf
         <input type="hidden" name="submission_token" value="{{ old('submission_token', $pressService->token()) }}">
         <div hidden aria-hidden="true"><label>Deja vacío este campo<input name="website" tabindex="-1" autocomplete="off"></label></div>

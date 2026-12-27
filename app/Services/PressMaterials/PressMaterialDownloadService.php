@@ -18,8 +18,10 @@ class PressMaterialDownloadService
     private const MAX_FOLDER_HTML_PROBE_BYTES = 524288; // 512 KB
     private const STREAM_CHUNK_BYTES = 65536;          // 64 KB
 
-    /** @var array<string, array<int, string>> */
-    private const ALLOWED_MIME_MAP = [
+    /** Detection catalogue; audio acceptance is restricted separately to MP3.
+     * @var array<string, array<int, string>>
+     */
+    private const KNOWN_MIME_MAP = [
         'mp3' => ['audio/mpeg', 'audio/mp3'],
         'wav' => ['audio/wav', 'audio/x-wav', 'audio/vnd.wave'],
         'flac' => ['audio/flac', 'audio/x-flac'],
@@ -1010,7 +1012,8 @@ class PressMaterialDownloadService
 
         if ($provider === 'dropbox') {
             $path = (string) ($parsed['path'] ?? '');
-            if (str_contains(strtolower($path), '/scl/fo/') || str_starts_with(strtolower($path), '/sh/')) {
+            if ((str_contains(strtolower($path), '/scl/fo/') && ! PressMaterialProviderRegistry::isDropboxSharedFolderFileUrl($rawUrl))
+                || str_starts_with(strtolower($path), '/sh/')) {
                 return null;
             }
 
@@ -1207,6 +1210,10 @@ class PressMaterialDownloadService
             ];
         }
 
+        if (in_array($declaredExt, ['wav', 'wave', 'flac', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'wma', 'aif', 'aiff', 'aifc', 'mp2', 'amr', 'alac', 'weba'], true)) {
+            return ['valid' => false, 'reason' => 'Solo se acepta audio en formato MP3. Envía el audio en formato MP3.'];
+        }
+
         $detected = $this->detectRealSignature($headSample);
 
         if ($detected === null && class_exists(\finfo::class)) {
@@ -1222,7 +1229,11 @@ class PressMaterialDownloadService
             ];
         }
 
-        if ($declaredExt !== '' && isset(self::ALLOWED_MIME_MAP[$declaredExt])) {
+        if (str_starts_with($detected['mime'], 'audio/') && $detected['extension'] !== 'mp3') {
+            return ['valid' => false, 'reason' => 'Solo se acepta audio en formato MP3. Envía el audio en formato MP3.'];
+        }
+
+        if ($declaredExt !== '' && isset(self::KNOWN_MIME_MAP[$declaredExt])) {
             $expectedFamily = $this->familyForExt($declaredExt);
             $actualFamily = $this->familyForExt($detected['extension']);
             if ($expectedFamily !== $actualFamily) {
@@ -1247,6 +1258,11 @@ class PressMaterialDownloadService
     private function detectRealSignature(string $head): ?array
     {
         $len = strlen($head);
+
+        // AAC/ADTS shares the 0xFF sync prefix with MPEG audio; it is not MP3.
+        if ($len >= 2 && ord($head[0]) === 0xFF && (ord($head[1]) & 0xF6) === 0xF0) {
+            return ['extension' => 'aac', 'mime' => 'audio/aac'];
+        }
 
         if (str_starts_with($head, 'ID3')
             || ($len >= 2 && ord($head[0]) === 0xFF && (ord($head[1]) & 0xE0) === 0xE0)) {
@@ -1309,7 +1325,7 @@ class PressMaterialDownloadService
             return ['extension' => 'txt', 'mime' => 'text/plain'];
         }
 
-        foreach (self::ALLOWED_MIME_MAP as $ext => $mimes) {
+        foreach (self::KNOWN_MIME_MAP as $ext => $mimes) {
             if (in_array($mime, $mimes, true)) {
                 return ['extension' => $ext === 'jpeg' ? 'jpg' : $ext, 'mime' => $mime];
             }

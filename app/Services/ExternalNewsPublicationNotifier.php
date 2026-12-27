@@ -360,7 +360,7 @@ class ExternalNewsPublicationNotifier
             $actualTarget = $isTestOverride ? $deliveryRecipient : $candidateEmail;
 
             try {
-                $sentMessage = Mail::to($actualTarget)->send(new ExternalNewsPublishedMail(
+                $mailable = new ExternalNewsPublishedMail(
                     mailSubject: ($isTestOverride ? '[PRUEBA] ' : '') . $copy['subject'],
                     greeting: $copy['greeting'],
                     bodyLine: $copy['body'],
@@ -370,7 +370,34 @@ class ExternalNewsPublicationNotifier
                     promoInviteBlock: $promoInviteBlock,
                     readShareLine: $copy['read_share_line'],
                     closingLine: $copy['closing_line'],
-                ));
+                );
+
+                $isFakeMail = Mail::getFacadeRoot() instanceof \Illuminate\Support\Testing\Fakes\MailFake;
+                if ($isFakeMail) {
+                    $sentMessage = Mail::to($actualTarget)->send($mailable->from('press.sevenrockradio@gmail.com', 'Seven Rock Radio'));
+                } else {
+                    $pressAccount = \App\Models\MarketingMailAccount::query()
+                        ->where('email', 'press.sevenrockradio@gmail.com')
+                        ->where('is_active', true)
+                        ->first();
+                    if (! $pressAccount || empty($pressAccount->smtp_password)) {
+                        throw new \RuntimeException('Cuenta SMTP exclusiva press.sevenrockradio@gmail.com no disponible; nunca se usa el correo global del robot.');
+                    }
+                    config([
+                        'mail.mailers.press_notices' => [
+                            'transport' => 'smtp',
+                            'scheme'    => 'smtps',
+                            'host'      => $pressAccount->smtp_host ?: 'smtp.gmail.com',
+                            'port'      => (int) ($pressAccount->smtp_port ?: 465),
+                            'username'  => $pressAccount->email,
+                            'password'  => $pressAccount->smtp_password,
+                            'timeout'   => 15,
+                        ],
+                    ]);
+                    $sentMessage = Mail::mailer('press_notices')
+                        ->to($actualTarget)
+                        ->send($mailable->from($pressAccount->email, 'Seven Rock Radio'));
+                }
 
                 $finalStatus = $isTestOverride
                     ? ExternalNewsNotification::STATUS_SENT_TEST

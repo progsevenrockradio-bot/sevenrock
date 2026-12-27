@@ -30,6 +30,7 @@
                     <input type="checkbox" name="remember" value="1" class="h-4 w-4 border border-[#3a3a3a] bg-transparent rounded">
                     Recordarme en este equipo
                 </label>
+                <x-turnstile-widget action="agency_login" />
                 <div class="flex flex-wrap gap-3 pt-3">
                     <button type="submit" class="lucille-button-solid">Entrar</button>
                     <a href="{{ route('contact') }}" class="lucille-button">Solicitar Afiliación</a>

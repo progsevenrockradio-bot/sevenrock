@@ -52,8 +52,16 @@ final class SitemapController extends Controller
             ['loc' => route('programs'), 'priority' => '0.8', 'changefreq' => 'weekly'],
             ['loc' => route('multimedia'), 'priority' => '0.8', 'changefreq' => 'weekly'],
             ['loc' => route('new-releases.index'), 'priority' => '0.7', 'changefreq' => 'weekly'],
-            ['loc' => route('comunidad.muro'), 'priority' => '0.6', 'changefreq' => 'weekly'],
             ['loc' => route('contact'), 'priority' => '0.5', 'changefreq' => 'monthly'],
+            ['loc' => route('gallery'), 'priority' => '0.6', 'changefreq' => 'weekly'],
+            ['loc' => route('videos'), 'priority' => '0.6', 'changefreq' => 'weekly'],
+            ['loc' => route('discography'), 'priority' => '0.6', 'changefreq' => 'weekly'],
+            ['loc' => route('shop'), 'priority' => '0.5', 'changefreq' => 'weekly'],
+            ['loc' => route('news-submission-guide'), 'priority' => '0.5', 'changefreq' => 'monthly'],
+            ['loc' => route('pwa.podcasts'), 'priority' => '0.7', 'changefreq' => 'daily'],
+            ['loc' => route('pwa.live'), 'priority' => '0.6', 'changefreq' => 'monthly'],
+            ['loc' => route('privacy-policy'), 'priority' => '0.2', 'changefreq' => 'monthly'],
+            ['loc' => route('copyright-policy'), 'priority' => '0.2', 'changefreq' => 'monthly'],
         ];
 
         foreach ($staticRoutes as $page) {

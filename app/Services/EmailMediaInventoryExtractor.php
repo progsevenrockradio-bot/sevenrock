@@ -54,7 +54,7 @@ class EmailMediaInventoryExtractor
             $attachedDocs   = 0;
 
             foreach ($attachments as $att) {
-                $filename = is_array($att) ? ($att['filename'] ?? $att['name'] ?? '') : (string) $att;
+                $filename = is_array($att) ? (string) ($att['filename'] ?? $att['name'] ?? '') : (is_object($att) && method_exists($att, 'getName') ? (string) $att->getName() : (string) $att);
                 $ext = strtolower(pathinfo($filename, PATHINFO_EXTENSION));
 
                 if (in_array($ext, self::PHOTO_EXTENSIONS, true)) {

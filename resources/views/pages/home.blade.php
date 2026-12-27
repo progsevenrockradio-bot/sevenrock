@@ -1,18 +1,5 @@
 <x-layouts.site title="Seven Rock Radio - Inicio" description="Seven Rock Radio — Musica rock, entrevistas, eventos y la mejor vibra. Tu radio rock online. Escucha en vivo, descubre nuevos talentos y disfruta del mejor rock.">
     <h1 class="sr-only">Seven Rock Radio - Tu radio rock online</h1>
-    @push('preloads')
-        @if (!empty($christmasGallery['current']))
-            <link rel="preload" as="image" href="{{ $christmasGallery['current']['image'] }}">
-        @elseif (!empty($themeAppearance['hero_slides']) && isset($themeAppearance['hero_slides'][0]['image']))
-            @php
-                $firstSlideImage = $themeAppearance['hero_slides'][0]['image'];
-                $firstSlideUrl = str_starts_with($firstSlideImage, 'http://') || str_starts_with($firstSlideImage, 'https://')
-                    ? $firstSlideImage
-                    : asset($firstSlideImage);
-            @endphp
-            <link rel="preload" as="image" href="{{ $firstSlideUrl }}">
-        @endif
-    @endpush
 
     @php
         $homeHeadings = $themeAppearance['home_headings'];
@@ -289,7 +276,7 @@
 
     {{-- ── MODAL EFEMÉRIDES ────────────────────────────────────────────────── --}}
     @push('modals')
-    <div id="efem-modal" role="dialog" aria-modal="true" aria-labelledby="efem-modal-title"
+    <div id="efem-modal" role="dialog" aria-modal="true" aria-labelledby="efem-modal-title" aria-label="Hoy en el Rock" aria-hidden="true" inert
          class="fixed inset-0 z-[9999] flex items-center justify-center p-4 opacity-0 pointer-events-none transition-opacity duration-300"
          style="background:rgba(0,0,0,.95); backdrop-filter:blur(10px);">
 
@@ -419,6 +406,8 @@
                     });
                 }
 
+                modal.removeAttribute('inert');
+                modal.setAttribute('aria-hidden', 'false');
                 modal.classList.remove('opacity-0', 'pointer-events-none');
                 modal.classList.add('opacity-100');
                 box.classList.remove('scale-95');
@@ -444,6 +433,8 @@
                 if (window._lastEfemTrigger && typeof window._lastEfemTrigger.focus === 'function') {
                     window._lastEfemTrigger.focus();
                 }
+                modal.setAttribute('aria-hidden', 'true');
+                modal.setAttribute('inert', '');
             };
 
             // Cerrar al hacer clic fuera del box

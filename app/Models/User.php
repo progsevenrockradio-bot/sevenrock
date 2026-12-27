@@ -22,6 +22,12 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable, HasRoles;
 
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'role' => 'user',
+        'is_conductor' => false,
+    ];
+
     /**
      * Get the attributes that should be cast.
      *

@@ -30,7 +30,7 @@ class PressMaterialProviderRegistry
     ];
 
     /**
-     * Extensiones permitidas cuando se detecta una descarga directa en un servidor web estándar.
+     * Extensiones reconocidas en enlaces directos. Los audios no MP3 se inventarían para rechazarlos con un motivo claro.
      *
      * @var array<int, string>
      */
@@ -64,7 +64,7 @@ class PressMaterialProviderRegistry
                 'hosts' => ['dropbox.com', 'www.dropbox.com', 'dl.dropboxusercontent.com', 'dropboxusercontent.com'],
                 'capability' => PressMaterialLink::CAPABILITY_AUTO_DOWNLOAD,
                 'auto_download_supported' => true,
-                'scope_note' => 'Descarga automática de archivos individuales públicos (?dl=1). Carpetas (/scl/fo/, /sh/) quedan para selección manual.',
+                'scope_note' => 'Descarga automática de archivos individuales públicos (?dl=1); audio solo MP3. Carpetas (/scl/fo/, /sh/) quedan para selección manual.',
                 'manual_reason' => null,
             ],
             [
@@ -74,7 +74,7 @@ class PressMaterialProviderRegistry
                 'hosts' => ['drive.google.com', 'drive.usercontent.google.com', 'docs.google.com'],
                 'capability' => PressMaterialLink::CAPABILITY_AUTO_DOWNLOAD,
                 'auto_download_supported' => true,
-                'scope_note' => 'Descarga automática de archivos individuales públicos (/file/d/{id}, /open?id=...). Carpetas (/drive/folders/) quedan para selección manual.',
+                'scope_note' => 'Descarga automática de archivos individuales públicos (/file/d/{id}, /open?id=...); audio solo MP3. Carpetas (/drive/folders/) quedan para selección manual.',
                 'manual_reason' => null,
             ],
             [
@@ -84,7 +84,7 @@ class PressMaterialProviderRegistry
                 'hosts' => ['* (cualquier host público seguro con extensión permitida)'],
                 'capability' => PressMaterialLink::CAPABILITY_AUTO_DOWNLOAD,
                 'auto_download_supported' => true,
-                'scope_note' => 'Descarga automática para URLs directas a MP3, WAV, FLAC, OGG, M4A, AAC, ZIP, RAR, 7Z, PDF, JPG, PNG o WEBP con validación estricta de tipo y tamaño.',
+                'scope_note' => 'Descarga automática de audio únicamente MP3, además de ZIP, RAR, 7Z, PDF, JPG, PNG y WEBP, con validación estricta de tipo y tamaño. Otros formatos de audio se reconocen y rechazan.',
                 'manual_reason' => null,
             ],
             [
@@ -293,6 +293,25 @@ class PressMaterialProviderRegistry
      *     auto_download_supported: bool
      * }|null
      */
+    /** A selected file inside a shared folder; folder roots remain manual. */
+    public static function isDropboxSharedFolderFileUrl(string $url): bool
+    {
+        $parts = parse_url($url);
+        if (! is_array($parts)
+            || ! in_array(strtolower((string) ($parts['host'] ?? '')), ['dropbox.com', 'www.dropbox.com'], true)
+            || ! preg_match('#^/scl/fo/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+/([^/]+)$#D', (string) ($parts['path'] ?? ''), $matches)) {
+            return false;
+        }
+
+        $filename = rawurldecode($matches[1]);
+        if (str_contains($filename, '/') || str_contains($filename, chr(92))
+            || preg_match('/[\x00-\x1f\x7f]/', $filename)) {
+            return false;
+        }
+
+        return in_array(strtolower(pathinfo($filename, PATHINFO_EXTENSION)), self::DIRECT_DOWNLOAD_EXTENSIONS, true);
+    }
+
     public function identify(string $url, string $contextText = ''): ?array
     {
         $parsed = parse_url(trim($url));
@@ -315,7 +334,7 @@ class PressMaterialProviderRegistry
 
         // 1. Dropbox
         if ($this->hostMatches($host, ['dropbox.com', 'dropboxusercontent.com'])) {
-            $isFolder = str_contains($path, '/scl/fo/')
+            $isFolder = (str_contains($path, '/scl/fo/') && ! self::isDropboxSharedFolderFileUrl($url))
                 || str_starts_with($path, '/sh/')
                 || str_starts_with($path, '/l/')
                 || preg_match('#^/home\b#i', $path) === 1;

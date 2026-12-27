@@ -122,7 +122,40 @@ class OpenRouterContentParser implements ContentParserInterface
     {
         $startTime = microtime(true);
         $model = $customModel ?: $this->resolveModel();
-        $baseUrl = config('services.openrouter.base_url', 'https://openrouter.ai/api/v1');
+        $provider = $this->providerName();
+        $this->lastError = null;
+        $this->lastTelemetry = null;
+        $freeOnly = (bool) config('services.ai.free_only', true);
+        if ($freeOnly && $provider === 'openrouter' && $model !== 'openrouter/free' && !str_ends_with($model, ':free')) {
+            $this->lastError = 'paid_model_blocked';
+            return null;
+        }
+        if ($freeOnly && $provider === 'groq' && !AiProviderCredential::keyForGroq()) {
+            $this->lastError = 'free_plan_not_confirmed';
+            return null;
+        }
+        $arrayRoot = strtoupper((string) ($jsonSchema['type'] ?? '')) === 'ARRAY';
+        if ($jsonSchema !== null) {
+            $prompt .= "\nReturn valid JSON following this schema: " . json_encode($jsonSchema, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        }
+        $prompt .= $arrayRoot ? "\nWrap the result array in a JSON object with the single key items." : "\nReturn only a JSON object.";
+        $payload = [
+            'model' => $model,
+            'messages' => [['role' => 'user', 'content' => $prompt]],
+            'response_format' => ['type' => 'json_object'],
+            'temperature' => 0.4,
+        ];
+        if ($provider === 'openrouter') {
+            $payload['max_tokens'] = 4096;
+            if ($freeOnly) {
+                $payload['provider'] = ['max_price' => ['prompt' => 0, 'completion' => 0, 'request' => 0]];
+            }
+        } else {
+            $payload['max_completion_tokens'] = 4096;
+            if (str_starts_with($model, 'openai/gpt-oss-')) {
+                $payload['reasoning_effort'] = 'low';
+            }
+        }
 
         try {
             $response = Http::withHeaders([
@@ -130,20 +163,14 @@ class OpenRouterContentParser implements ContentParserInterface
                 'Content-Type' => 'application/json',
                 'HTTP-Referer' => 'https://sevenrockradio.com',
                 'X-Title' => 'Seven Rock Radio'
-            ])->post(rtrim($baseUrl, '/') . '/chat/completions', [
-                'model' => $model,
-                'messages' => [
-                    ['role' => 'user', 'content' => $prompt]
-                ],
-                'response_format' => ['type' => 'json_object'],
-                'temperature' => 0.4
-            ]);
+            ])->connectTimeout(8)->timeout(min(60, max(10, (int) config('services.ai.timeout', 60))))
+                ->post($this->endpoint(), $payload);
 
             if ($response->failed()) {
                 $status = $response->status();
-                $errorMsg = "http_{$status}: " . $response->body();
-                $this->lastError = $errorMsg;
-                Log::error("OpenRouter API Error for model {$model}: " . $response->body());
+                // Provider responses can echo private source text or credentials.
+                $this->lastError = "http_{$status}";
+                Log::warning('AI provider request failed', ['provider' => $provider, 'status' => $status]);
                 return null;
             }
 
@@ -151,14 +178,25 @@ class OpenRouterContentParser implements ContentParserInterface
             $text = $result['choices'][0]['message']['content'] ?? null;
 
             if (! $text) {
-                $this->lastError = "Response does not contain text. Raw: " . json_encode($result);
+                $this->lastError = 'response_text_missing';
                 return null;
             }
 
             $parsedData = json_decode($text, true);
-            if (json_last_error() !== JSON_ERROR_NONE) {
-                $this->lastError = "JSON decode error: " . json_last_error_msg() . ". Raw text: " . $text;
+            if (json_last_error() !== JSON_ERROR_NONE || !is_array($parsedData)) {
+                $this->lastError = 'invalid_json_response';
                 return null;
+            }
+            if (($result['choices'][0]['finish_reason'] ?? '') === 'length') {
+                $this->lastError = 'truncated_response';
+                return null;
+            }
+            if ($arrayRoot) {
+                $parsedData = $parsedData['items'] ?? null;
+                if (!is_array($parsedData) || !array_is_list($parsedData)) {
+                    $this->lastError = 'invalid_array_response';
+                    return null;
+                }
             }
 
             $durationMs = (int) round((microtime(true) - $startTime) * 1000);
@@ -169,7 +207,7 @@ class OpenRouterContentParser implements ContentParserInterface
             $usageSource = !empty($usage) ? 'api_reported' : 'estimated';
 
             $this->lastTelemetry = [
-                'provider'          => 'openrouter',
+                'provider'          => $provider,
                 'model'             => $model,
                 'prompt_tokens'     => $promptTokens,
                 'completion_tokens' => $completionTokens,
@@ -181,11 +219,23 @@ class OpenRouterContentParser implements ContentParserInterface
 
             return $parsedData;
 
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            $this->lastError = 'connection_timeout_or_unavailable';
+            return null;
         } catch (\Throwable $e) {
-            $this->lastError = "Exception for model {$model}: " . $e->getMessage();
-            Log::error("Exception in OpenRouterContentParser: " . $e->getMessage());
+            $this->lastError = 'provider_response_error';
             return null;
         }
+    }
+
+    protected function providerName(): string
+    {
+        return 'openrouter';
+    }
+
+    protected function endpoint(): string
+    {
+        return rtrim(config('services.openrouter.base_url', 'https://openrouter.ai/api/v1'), '/') . '/chat/completions';
     }
 }
 

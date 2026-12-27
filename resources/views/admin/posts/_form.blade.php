@@ -1,7 +1,69 @@
 @php
     $isEdit = $post->exists;
     $admin = $themeAppearance['admin_texts'];
+    $readiness = $isEdit ? ($post->editorial_readiness ?: $post->computeEditorialReadiness()) : null;
 @endphp
+
+@if ($isEdit && is_array($readiness))
+    <div class="mb-6 rounded-xl border border-base-300 bg-base-200 p-5 text-base-content shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+            <div>
+                <h3 class="text-sm font-semibold uppercase tracking-wider">Preparación editorial (verificación separada)</h3>
+                <p class="text-xs text-base-content/70">
+                    El estado «Borrador» o el botón «Publicar» no sustituyen la revisión de hechos, idiomas, portada y privacidad.
+                    Sección: <strong>{{ ($readiness['section'] ?? 'press') === 'dv' ? 'Circuito DV' : 'Prensa de bandas' }}</strong>
+                </p>
+            </div>
+            <div class="flex items-center gap-3">
+                @if (!empty($post->slug))
+                    <a href="{{ $post->url }}" target="_blank" rel="noopener" class="text-xs underline text-primary">
+                        Vista previa (ES / EN)
+                    </a>
+                @endif
+                <span class="text-xs font-semibold {{ !empty($readiness['ready_to_publish']) ? 'text-success' : 'text-warning' }}">
+                    {{ !empty($readiness['ready_to_publish']) ? 'Completa para publicar' : 'Bloqueos pendientes' }}
+                </span>
+            </div>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Texto ES</div>
+                <div class="font-semibold {{ data_get($readiness, 'es.ok') ? 'text-success' : 'text-error' }}">{{ data_get($readiness, 'es.reason') }}</div>
+            </div>
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Texto EN</div>
+                <div class="font-semibold {{ data_get($readiness, 'en.ok') ? 'text-success' : 'text-warning' }}">{{ data_get($readiness, 'en.reason') }}</div>
+            </div>
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Hechos / fechas</div>
+                <div class="font-semibold {{ data_get($readiness, 'facts_dates.ok') ? 'text-success' : 'text-warning' }}">{{ data_get($readiness, 'facts_dates.reason') }}</div>
+            </div>
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Portada</div>
+                <div class="font-semibold {{ data_get($readiness, 'cover.ok') ? 'text-success' : 'text-error' }}">{{ data_get($readiness, 'cover.reason') }}</div>
+            </div>
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Enlaces</div>
+                <div class="font-semibold {{ data_get($readiness, 'links.ok') ? 'text-success' : 'text-error' }}">{{ data_get($readiness, 'links.reason') }}</div>
+            </div>
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Duplicados</div>
+                <div class="font-semibold {{ data_get($readiness, 'duplicates.ok') ? 'text-success' : 'text-error' }}">{{ data_get($readiness, 'duplicates.reason') }}</div>
+            </div>
+            <div class="rounded border border-base-300 bg-base-100 p-2">
+                <div class="text-base-content/60">Material privado</div>
+                <div class="font-semibold">{{ (int) data_get($readiness, 'private_materials.count', 0) }} reg.</div>
+            </div>
+        </div>
+        @if (!empty($readiness['blocking_reasons']))
+            <ul class="mt-3 list-disc pl-5 text-xs text-warning space-y-0.5">
+                @foreach ($readiness['blocking_reasons'] as $reason)
+                    <li>{{ $reason }}</li>
+                @endforeach
+            </ul>
+        @endif
+    </div>
+@endif
 
 <div class="grid gap-6 lg:grid-cols-3">
     <!-- Columna Principal (2/3 de ancho) -->
@@ -199,6 +261,29 @@
         </div>
 
         <!-- Extracto / Excerpt -->
+        
+        <!-- Versión editorial en inglés (English) -->
+        <div class="rounded-xl border border-base-300 bg-base-200 p-5 sm:p-6 shadow-xl space-y-4 text-base-content">
+            <div>
+                <h3 class="text-xs font-semibold uppercase tracking-wider">Versión en inglés (English)</h3>
+                <p class="text-xs text-base-content/70 mt-0.5">
+                    Debe mantener los mismos hechos, fechas y enlaces públicos verificados que la versión en español. Si queda vacía, no se mostrará la pestaña English.
+                </p>
+            </div>
+            <div>
+                <label class="block text-xs font-medium uppercase tracking-wider mb-1.5">Titular en inglés (title_en)</label>
+                <input name="title_en" value="{{ old('title_en', $post->title_en) }}" class="w-full rounded-lg border border-base-300 bg-base-100 px-3.5 py-2 text-sm text-base-content" placeholder="English headline...">
+            </div>
+            <div>
+                <label class="block text-xs font-medium uppercase tracking-wider mb-1.5">Extracto en inglés (excerpt_en)</label>
+                <textarea name="excerpt_en" rows="2" class="w-full rounded-lg border border-base-300 bg-base-100 px-3.5 py-2 text-sm text-base-content" placeholder="English summary (140-180 chars)...">{{ old('excerpt_en', $post->excerpt_en) }}</textarea>
+            </div>
+            <div>
+                <label class="block text-xs font-medium uppercase tracking-wider mb-1.5">Cuerpo en inglés (content_en)</label>
+                <textarea name="content_en_text" rows="7" class="w-full rounded-lg border border-base-300 bg-base-100 px-3.5 py-2 text-sm text-base-content" placeholder="Full editorial story in English (paragraphs separated by blank lines)...">{{ old('content_en_text', \App\Models\Post::plainTextFromContent($post->content_en ?? [])) }}</textarea>
+            </div>
+        </div>
+
         <div class="rounded-xl border border-white/10 bg-[#101012] p-5 sm:p-6 shadow-xl">
             <label class="block text-xs font-medium uppercase tracking-wider text-gray-300 mb-1.5">Extracto / Resumen corto</label>
             <p class="text-xs text-gray-400 mb-2">Se muestra en las tarjetas de la portada y en los resultados de búsqueda.</p>

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Agency;
 
 use App\Http\Controllers\Controller;
+use App\Services\TurnstileService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -17,12 +18,14 @@ class AuthController extends Controller
         return view('agency.login');
     }
 
-    public function login(Request $request): RedirectResponse
+    public function login(Request $request, TurnstileService $turnstileService): RedirectResponse
     {
         $credentials = $request->validate([
             'email' => ['required', 'email'],
             'password' => ['required'],
         ]);
+
+        $turnstileService->ensureValid($request, 'agency_login');
 
         if (Auth::guard('agency')->attempt($credentials, $request->boolean('remember'))) {
             $request->session()->regenerate();

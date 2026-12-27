@@ -35,6 +35,8 @@
                 @error('password')<p class="mt-2 text-sm text-red-400">{{ $message }}</p>@enderror
             </div>
 
+            <x-turnstile-widget action="conductor_login" />
+
             <button type="submit" class="lucille-button-solid w-full justify-center">Iniciar sesión</button>
 
             <div class="pt-2 text-center">

@@ -320,7 +320,7 @@ class ExternalNewsIntakeService
                             $cursor->uid_validity = $currentUidValidity;
                         }
                         if ($payload['received_at'] instanceof Carbon) {
-                            $cursor->last_internal_date = $payload['received_at'];
+                            $cursor->last_internal_date = $this->parseDate($payload['received_at']);
                         }
                         $cursor->last_polled_at = now();
                         $cursor->save();
@@ -374,6 +374,7 @@ class ExternalNewsIntakeService
     public function retryPendingIngestions(?ThemeSetting $settings = null, int $limit = 30): array
     {
         $settings ??= ThemeSetting::current();
+        $cutoff = $settings->external_news_intake_started_at?->copy()->setTimezone(config('app.timezone', 'UTC'));
         $retried = 0;
         $resolved = 0;
         $stillDeferred = 0;
@@ -381,6 +382,14 @@ class ExternalNewsIntakeService
 
         $candidates = ExternalNewsIngestion::query()
             ->whereIn('result_status', ['deferred_limit', 'deferred_lock', 'held_embargo'])
+            ->when($cutoff !== null, function ($q) use ($cutoff) {
+                $q->where(function ($inner) use ($cutoff) {
+                    $inner->where('received_at', '>=', $cutoff)
+                          ->orWhere(function ($noRec) use ($cutoff) {
+                              $noRec->whereNull('received_at')->where('created_at', '>=', $cutoff);
+                          });
+                });
+            })
             ->orderBy('id')
             ->limit($limit)
             ->get();
@@ -395,6 +404,10 @@ class ExternalNewsIntakeService
                 continue;
             }
 
+            $cachedStage1 = data_get($ingestion->details, 'stage1_result');
+            if (is_array($cachedStage1)) {
+                $payload['cached_stage1'] = $cachedStage1;
+            }
             $retried++;
             $res = $this->processIncomingMessage($payload, $settings, dryRun: false);
             $outcomes[] = $res;
@@ -537,6 +550,84 @@ class ExternalNewsIntakeService
 
         $isSpoofing = (bool) ($securityResult['is_spoofing'] ?? false);
         $isAuthenticated = (bool) ($securityResult['is_authenticated'] ?? false);
+
+        // 4b. Enrutar respuestas a solicitudes de materiales pendientes ANTES de clasificar como noticia,
+        // evitando que el asunto citado de un comunicado genere un anuncio duplicado.
+        $inReplyTo = (string) ($messageData['in_reply_to'] ?? '');
+        $references = (string) ($messageData['references'] ?? '');
+        $isMaterialReplySubject = (bool) preg_match('/^(?:re|fwd|fw|rv|aw)\s*:\s*.*solicitud\s+de\s+material\s+pendiente/iu', $subject)
+            || ((bool) preg_match('/^(?:re|fwd|fw|rv|aw)\s*:/iu', $subject) && (bool) preg_match('/\[#\d+\]/', $subject));
+
+        $outreachService = app(RadioMaterialOutreachService::class);
+        $matchedMaterialItem = ! $isSpoofing
+            ? $outreachService->linkReplyToMissingRequest($senderEmail, $subject, $inReplyTo, $references)
+            : null;
+
+        if ($matchedMaterialItem !== null || $isMaterialReplySubject) {
+            if ($dryRun) {
+                return [
+                    'status'         => 'dry_run',
+                    'would_result'   => $matchedMaterialItem ? 'material_request_reply' : 'held_review',
+                    'classification' => 'material_reply',
+                    'subject'        => $subject,
+                ];
+            }
+
+            if ($matchedMaterialItem !== null) {
+                $replyRes = $outreachService->processIncomingReplyForMissingRequest([
+                    'sender_email' => $senderEmail,
+                    'subject'      => $subject,
+                    'in_reply_to'  => $inReplyTo,
+                    'references'   => $references,
+                    'body_text'    => $cleanText,
+                    'attachments'  => (array) ($messageData['attachments'] ?? []),
+                ]);
+
+                $ingestion = $this->recordIngestion($mailbox, $normalizedMessageId, [
+                    'raw_message_id'     => $rawMessageId,
+                    'received_at'        => $receivedAt,
+                    'declared_at'        => $declaredAt,
+                    'is_seen_in_mailbox' => $isSeenInMailbox,
+                    'sender_email'       => $senderEmail,
+                    'sender_name'        => $senderName,
+                    'sender_type'        => 'authorized_reply',
+                    'subject'            => Str::limit($subject, 480, ''),
+                    'classification'     => 'material_reply',
+                    'result_status'      => 'duplicate',
+                    'post_id'            => $matchedMaterialItem->post_id,
+                    'duplicate_of_id'    => $matchedMaterialItem->ingestion_id,
+                    'block_reason'       => 'Respuesta de materiales vinculada al caso #' . $matchedMaterialItem->id . '; no se crea nueva noticia.',
+                ]);
+
+                return [
+                    'status'       => 'material_request_reply',
+                    'item_id'      => $matchedMaterialItem->id,
+                    'post_id'      => $matchedMaterialItem->post_id,
+                    'ingestion_id' => $ingestion->id,
+                    'reply_result' => $replyRes,
+                ];
+            }
+
+            $ingestion = $this->recordIngestion($mailbox, $normalizedMessageId, [
+                'raw_message_id'     => $rawMessageId,
+                'received_at'        => $receivedAt,
+                'declared_at'        => $declaredAt,
+                'is_seen_in_mailbox' => $isSeenInMailbox,
+                'sender_email'       => $senderEmail,
+                'sender_name'        => $senderName,
+                'sender_type'        => 'unknown',
+                'subject'            => Str::limit($subject, 480, ''),
+                'classification'     => 'material_reply',
+                'result_status'      => 'held_review',
+                'block_reason'       => 'Respuesta técnica a solicitud de material sin caso activo coincidente; retenida para evitar anuncio duplicado.',
+            ]);
+
+            return [
+                'status'       => 'held_review',
+                'block_reason' => $ingestion->block_reason,
+                'ingestion_id' => $ingestion->id,
+            ];
+        }
 
         $entities = $this->evaluator->extractBandAndRelease($subject, $cleanText, $senderName);
         $bandName = $entities['band_name'];
@@ -1080,7 +1171,7 @@ class ExternalNewsIntakeService
                 'result_status'           => 'deferred_limit',
                 'block_reason'            => "Límite diario de avisos breves alcanzado ({$briefsCreatedToday}/{$briefLimit}).",
                 'required_action'         => 'Aplazado automáticamente para reintento en la siguiente ronda.',
-                'details'                 => ['retry_payload' => $retryPayload],
+                'details'                 => ['retry_payload' => $retryPayload, 'stage1_result' => $pipelineResult['stage1_data'] ?? ($messageData['cached_stage1'] ?? null)],
             ]);
 
             return [
@@ -1229,19 +1320,26 @@ class ExternalNewsIntakeService
         bool $isSpoofing = false
     ): array {
         $postsLimit = max(1, (int) ($settings->email_daily_posts_limit ?? self::DEFAULT_EFFECTIVE_DAILY_POSTS_LIMIT));
+        // The allowance is for published external stories, not rejected drafts
+        // or Darth Vader's separate news batch. Publication timestamps use the
+        // app timezone in storage; the editorial daily window is Madrid.
+        $dayStart = now('Europe/Madrid')->startOfDay()->setTimezone(config('app.timezone'));
+        $dayEnd = now('Europe/Madrid')->endOfDay()->setTimezone(config('app.timezone'));
         $postsCreatedToday = Post::query()
-            ->whereDate('created_at', today())
-            ->where(function ($q): void {
-                $q->where('author_email', '!=', Post::DARTH_VADER_EMAIL)
-                    ->orWhereNull('author_email');
-            })
-            ->whereNotNull('source_subject')
+            ->fromApprovedPromotionalEmail()
+            ->where('is_published', true)
+            ->where('status', 'published')
+            ->whereBetween('published_at', [$dayStart, $dayEnd])
             ->count();
 
         if ($postsCreatedToday >= $postsLimit || $this->usageTracker->isDailyLimitReached($settings)) {
             $reason = $postsCreatedToday >= $postsLimit
                 ? "Límite diario de publicaciones alcanzado ({$postsCreatedToday}/{$postsLimit})."
-                : 'Límite diario de llamadas IA alcanzado.';
+                : sprintf(
+                    'Límite diario interno de llamadas IA alcanzado (%d/%d); no corresponde a cuota o error de proveedor (Groq/OpenRouter).',
+                    $this->usageTracker->getCallsToday(),
+                    (int) ($settings->ai_daily_max_calls ?? 30)
+                );
 
             $ingestion = $this->recordIngestion($mailbox, $normalizedMessageId, [
                 'raw_message_id'          => $rawMessageId,
@@ -1286,7 +1384,8 @@ class ExternalNewsIntakeService
             'body'       => $rawBody,
             'sender'     => $senderEmail,
             'message_id' => $rawMessageId,
-            'account'    => $mailbox,
+            'account'       => $mailbox,
+            'cached_stage1' => $messageData['cached_stage1'] ?? null,
         ]);
 
         if (in_array($pipelineResult['status'] ?? '', ['discarded', 'radio_program'], true)) {
@@ -1314,7 +1413,7 @@ class ExternalNewsIntakeService
             ];
         }
 
-        if (($pipelineResult['status'] ?? '') === 'fallback_draft' && ($pipelineResult['failure_type'] ?? '') === 'ai_failure') {
+        if (($pipelineResult['status'] ?? '') === 'fallback_draft' && in_array($pipelineResult['failure_type'] ?? '', ['ai_failure', 'limit_reached'], true)) {
             $ingestion = $this->recordIngestion($mailbox, $normalizedMessageId, [
                 'raw_message_id'          => $rawMessageId,
                 'received_at'             => $receivedAt,
@@ -1332,7 +1431,7 @@ class ExternalNewsIntakeService
                 'result_status'           => 'deferred_limit',
                 'block_reason'            => (string) ($pipelineResult['failure_reason'] ?? 'Error temporal en proveedor IA.'),
                 'required_action'         => 'Reintentar automáticamente en la siguiente ronda.',
-                'details'                 => ['retry_payload' => $retryPayload],
+                'details'                 => ['retry_payload' => $retryPayload, 'stage1_result' => $pipelineResult['stage1_data'] ?? ($messageData['cached_stage1'] ?? null)],
             ]);
 
             return [
@@ -1343,13 +1442,22 @@ class ExternalNewsIntakeService
         }
 
         $draft = $pipelineResult['draft'] ?? [];
+        $imapAttachmentsRaw = isset($messageData['imap_message']) && is_object($messageData['imap_message']) && method_exists($messageData['imap_message'], 'getAttachments') ? $messageData['imap_message']->getAttachments() : null;
+        $imapAttachments = is_array($imapAttachmentsRaw) ? $imapAttachmentsRaw : (is_object($imapAttachmentsRaw) && method_exists($imapAttachmentsRaw, 'all') ? $imapAttachmentsRaw->all() : null);
+        $mediaInventory = app(EmailMediaInventoryExtractor::class)->extract($rawBody, $imapAttachments);
         $facts = $pipelineResult['stage1_facts'] ?? [];
         $title = trim((string) ($draft['title'] ?? $subject)) ?: 'Noticia Musical';
         $content = EditorialStyleGuide::cleanHtmlBody((string) ($draft['content'] ?? ''));
         $excerpt = Post::sanitizeExcerpt((string) ($draft['excerpt'] ?? ''), $content, 175);
+        $titleEn = trim((string) ($draft['title_en'] ?? '')) ?: null;
+        $contentEnRaw = trim((string) ($draft['content_en'] ?? ''));
+        $contentEn = $contentEnRaw !== '' ? EditorialStyleGuide::cleanHtmlBody($contentEnRaw) : null;
+        $excerptEn = ($titleEn && $contentEn) ? Post::sanitizeExcerpt((string) ($draft['excerpt_en'] ?? ''), $contentEn, 175) : null;
 
-        $resolverInfo = $this->imageResolver->resolveForPost([
+        $skipImageResolution = ! empty($messageData['is_test_fixture']) || ! empty($eval['is_embargo_active']);
+        $resolverInfo = $skipImageResolution ? ['url' => null, 'source' => null, 'credit' => null, 'article_url' => null, 'error_reason' => ! empty($eval['is_embargo_active']) ? 'Embargo activo.' : null] : $this->imageResolver->resolveForPost([
             'message'       => $messageData['imap_message'] ?? null,
+            'source_url'    => $eval['primary_link']['url'] ?? null,
             'body'          => $rawBody,
             'subject'       => $subject,
             'clean_title'   => $title,
@@ -1375,6 +1483,9 @@ class ExternalNewsIntakeService
                 'slug'              => $slug,
                 'content'           => $content,
                 'excerpt'           => $excerpt,
+                'title_en'          => $titleEn,
+                'excerpt_en'        => $excerptEn,
+                'content_en'        => $contentEn,
                 'status'            => 'draft',
                 'is_published'      => false,
                 'published_at'      => now(),
@@ -1414,6 +1525,7 @@ class ExternalNewsIntakeService
                 'publish_permitted_at' => $schedule['publish_permitted_at'] ?? ($pipelineResult['publish_permitted_at'] ?? now()),
                 'is_embargo_active'    => $isEmbargoActive,
                 'approved_urls'        => $eval['approved_urls'] ?? [],
+                'media_inventory'      => $mediaInventory,
                 'security_status'      => 'needs_review',
             ]);
 
@@ -1432,6 +1544,13 @@ class ExternalNewsIntakeService
             ]);
 
             $canAutoPublish = (bool) $policyDecision['can_auto_publish'];
+            if (! $post->hasBilingualContent()) {
+                $canAutoPublish = false;
+                $policyDecision['can_auto_publish'] = false;
+                $policyDecision['security_status'] = $policyDecision['security_status'] === 'approved' ? 'needs_review' : $policyDecision['security_status'];
+                $policyDecision['block_reason'] = trim(($policyDecision['block_reason'] ? $policyDecision['block_reason'] . ' | ' : '') . 'Falta versión editorial completa en español o inglés.');
+                $policyDecision['required_action'] = 'Completar y revisar ambas versiones (ES/EN) antes de publicar.';
+            }
             if ($canAutoPublish) {
                 $post->update([
                     'status'       => 'published',
@@ -1439,6 +1558,8 @@ class ExternalNewsIntakeService
                     'published_at' => now(),
                 ]);
             }
+
+            $post->update(['editorial_readiness' => $post->computeEditorialReadiness($meta)]);
 
             $meta->update([
                 'security_status' => $policyDecision['security_status'],
@@ -1647,15 +1768,17 @@ class ExternalNewsIntakeService
 
     protected function parseDate(mixed $value): ?Carbon
     {
+        $tz = (string) config('app.timezone', 'UTC');
+
         if ($value instanceof Carbon) {
-            return $value;
+            return $value->copy()->setTimezone($tz);
         }
         if ($value instanceof \DateTimeInterface) {
-            return Carbon::instance($value);
+            return Carbon::instance($value)->setTimezone($tz);
         }
         if (is_string($value) && trim($value) !== '') {
             try {
-                return Carbon::parse(trim($value));
+                return Carbon::parse(trim($value), $tz)->setTimezone($tz);
             } catch (\Throwable) {
                 return null;
             }
@@ -1913,5 +2036,168 @@ class ExternalNewsIntakeService
                 'action' => $res['required_action'] ?? null,
             ];
         }
+    }
+
+    /**
+     * Recupera y reprocesa un borrador existente por su ID sin duplicar el Post ni la ingesta.
+     *
+     * @return array{ok: bool, post_id: int, status: string, message: string}
+     */
+    public function reprocessDraftById(int $postId, ?ThemeSetting $settings = null, int $reserveCalls = 0): array
+    {
+        $settings ??= ThemeSetting::current();
+        $post = Post::withTrashed()->with('sanitizedMeta')->findOrFail($postId);
+        $meta = $post->sanitizedMeta;
+        if ($post->trashed() || $post->status === 'rejected' || $meta?->security_status === 'rejected') {
+            return [
+                'ok'      => false,
+                'post_id' => $post->id,
+                'status'  => 'skipped_rejected',
+                'message' => "El borrador #{$post->id} está rechazado o en papelera; se respeta la decisión editorial.",
+            ];
+        }
+        if ($post->is_published || $post->status === 'published') {
+            return [
+                'ok'      => false,
+                'post_id' => $post->id,
+                'status'  => 'skipped_published',
+                'message' => "El artículo #{$post->id} ya está publicado; se conserva intacto.",
+            ];
+        }
+        if ($meta?->manually_modified_at !== null) {
+            return [
+                'ok'      => false,
+                'post_id' => $post->id,
+                'status'  => 'skipped_manual_edit',
+                'message' => "El borrador #{$post->id} tiene ediciones manuales previas; se conserva intacto.",
+            ];
+        }
+
+        $ingestion = ExternalNewsIngestion::query()->where('post_id', $post->id)->latest('id')->first();
+        $payload = data_get($ingestion?->details, 'retry_payload');
+        $rawBody = is_array($payload) ? trim((string) ($payload['body'] ?? '')) : '';
+        if ($rawBody === '') {
+            return [
+                'ok'      => false,
+                'post_id' => $post->id,
+                'status'  => 'missing_original',
+                'message' => "El borrador #{$post->id} no conserva el correo original; no se usa el texto generado como evidencia factual.",
+            ];
+        }
+
+        $cachedStage1 = data_get($ingestion?->details, 'stage1_result');
+        $neededCalls = (is_array($cachedStage1) && ! empty($cachedStage1)) ? 1 : 2;
+        $maxAiCalls = (int) ($settings->ai_daily_max_calls ?? 30);
+        $callsToday = $this->usageTracker->getCallsToday();
+        if ($this->usageTracker->isDailyLimitReached($settings) || ($maxAiCalls > 0 && ($maxAiCalls - $callsToday) < ($reserveCalls + $neededCalls))) {
+            return [
+                'ok'      => false,
+                'post_id' => $post->id,
+                'status'  => 'deferred_limit',
+                'message' => sprintf(
+                    'Cupo IA reservado o agotado (%d/%d, reserva=%d, mínimo requerido=%d).',
+                    $callsToday,
+                    $maxAiCalls,
+                    $reserveCalls,
+                    $neededCalls
+                ),
+            ];
+        }
+
+        $subject = (string) ($post->source_subject ?: $post->title);
+
+        $pipelineResult = $this->aiPipeline->process([
+            'subject'           => $subject,
+            'body'              => $rawBody,
+            'sender'            => (string) ($post->author_email ?? ''),
+            'message_id'        => (string) ($post->sanitizedMeta?->source_message_id ?? "reprocess-post-{$post->id}"),
+            'account'           => $ingestion?->mailbox ?? 'sevenrockradio@gmail.com',
+            'cached_stage1'     => $cachedStage1,
+            'reprocess_post_id' => $post->id,
+        ]);
+
+        if (($pipelineResult['status'] ?? '') !== 'draft_ready') {
+            if ($ingestion && ! empty($pipelineResult['stage1_data'])) {
+                $det = is_array($ingestion->details) ? $ingestion->details : [];
+                $det['stage1_result'] = $pipelineResult['stage1_data'];
+                $ingestion->details = $det;
+                $ingestion->save();
+            }
+
+            return [
+                'ok'      => false,
+                'post_id' => $post->id,
+                'status'  => (string) ($pipelineResult['status'] ?? 'failed'),
+                'message' => (string) ($pipelineResult['failure_reason'] ?? 'No se pudo completar la redacción bilingüe.'),
+            ];
+        }
+
+        $draft = $pipelineResult['draft'] ?? [];
+        $content = EditorialStyleGuide::cleanHtmlBody((string) ($draft['content'] ?? ''));
+        $excerpt = Post::sanitizeExcerpt((string) ($draft['excerpt'] ?? ''), $content, 175);
+        $titleEn = trim((string) ($draft['title_en'] ?? '')) ?: null;
+        $contentEnRaw = trim((string) ($draft['content_en'] ?? ''));
+        $contentEn = $contentEnRaw !== '' ? EditorialStyleGuide::cleanHtmlBody($contentEnRaw) : null;
+        $excerptEn = ($titleEn && $contentEn) ? Post::sanitizeExcerpt((string) ($draft['excerpt_en'] ?? ''), $contentEn, 175) : null;
+
+        // Preserve existing cover, draft status, and non-resolved blockers
+        $post->update([
+            'title'      => trim((string) ($draft['title'] ?? $post->title)) ?: $post->title,
+            'excerpt'    => $excerpt,
+            'content'    => $content,
+            'title_en'   => $titleEn,
+            'excerpt_en' => $excerptEn,
+            'content_en' => $contentEn,
+            'status'     => 'draft',
+            'is_published' => false,
+        ]);
+
+        $freshPost = $post->fresh(['sanitizedMeta']);
+        $freshMeta = $freshPost->sanitizedMeta;
+        $consistency = $pipelineResult['consistency'] ?? null;
+        $isConsistent = is_array($consistency) ? (($consistency['is_consistent'] ?? true) !== false) : true;
+        $discrepancyMsg = trim((string) ($consistency['reason'] ?? ($draft['editorial_warning'] ?? '')));
+
+        if ($freshMeta) {
+            if (! $isConsistent && $discrepancyMsg !== '') {
+                $freshMeta->incident_reason = $discrepancyMsg;
+                $freshMeta->security_status = 'needs_review';
+            } elseif ($freshPost->hasBilingualContent()) {
+                // Etapa 2 válida y consistente: limpiar incidencias previas de Etapa 2 no disponible
+                $oldReason = trim((string) ($freshMeta->incident_reason ?? ''));
+                if ($oldReason !== '' && str_contains(mb_strtolower($oldReason), 'etapa 2 no estuvo disponible')) {
+                    $freshMeta->incident_reason = $discrepancyMsg !== '' ? $discrepancyMsg : null;
+                }
+            }
+            $freshMeta->save();
+        }
+
+        $readiness = $freshPost->computeEditorialReadiness($freshMeta);
+        $freshPost->update(['editorial_readiness' => $readiness]);
+
+        if (! $freshPost->hasBilingualContent()) {
+            return [
+                'ok'      => false,
+                'post_id' => $freshPost->id,
+                'status'  => 'held_incomplete_bilingual',
+                'message' => 'Redacción incompleta: falta versión editorial completa en español o inglés.',
+            ];
+        }
+
+        if (! $isConsistent || $discrepancyMsg !== '') {
+            return [
+                'ok'      => false,
+                'post_id' => $freshPost->id,
+                'status'  => 'held_discrepancies',
+                'message' => $discrepancyMsg !== '' ? $discrepancyMsg : 'Discrepancia factual detectada en la comprobación editorial.',
+            ];
+        }
+
+        return [
+            'ok'      => true,
+            'post_id' => $freshPost->id,
+            'status'  => 'prepared',
+            'message' => "Borrador #{$freshPost->id} preparado en ES/EN con verificación completa (sin publicar).",
+        ];
     }
 }

@@ -36,6 +36,7 @@
         ->sortBy(fn (array $social): int => array_search($social['order'], $preferredSocialOrder, true))
         ->values();
     $logoUrl = $theme['media']['logo_url'] ?? $theme['logo_url'] ?? asset('assets/lucille/logo.png');
+    $logoUrl = \App\Support\PublicImageVariants::forDisplay($logoUrl);
     $fallbackCover = ! empty($theme['media']['home_album_cover_url'] ?? '') && ! str_contains($theme['media']['home_album_cover_url'], 'album3.jpg')
         ? $theme['media']['home_album_cover_url']
         : $logoUrl;
@@ -538,7 +539,7 @@
         </div>
     @else
         {{-- Floating smart player --}}
-        <div x-cloak x-show="dockVisible"
+        <div x-ref="expandedDock" x-cloak x-show="dockVisible"
             x-transition:enter="transition-all duration-400 ease-out" x-transition:enter-start="translate-y-20 opacity-0" x-transition:enter-end="translate-y-0 opacity-100"
             x-transition:leave="transition-all duration-300 ease-in"  x-transition:leave-start="translate-y-0 opacity-100"  x-transition:leave-end="translate-y-20 opacity-0"
             class="fixed bottom-0 left-0 right-0 z-[100] flex justify-center p-3 sm:p-4 pointer-events-none"
@@ -699,7 +700,7 @@
                         {{-- Close --}}
                         <button type="button"
                             class="flex h-8 w-8 items-center justify-center rounded-sm border border-white/10 bg-[#1b1b20] text-[#8e8e8e] transition-colors hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent"
-                            @click="hideDock()" aria-label="Cerrar">
+                            @click="minimizeToMini()" aria-label="Minimizar reproductor" title="Volver al minirreproductor">
                             <span class="text-sm leading-none">✕</span>
                         </button>
                     </div>
@@ -812,7 +813,7 @@
                             {{-- Close --}}
                             <button type="button"
                                 class="flex h-8 w-8 items-center justify-center rounded-sm border border-white/10 bg-[#1b1b20] text-[#8e8e8e] transition-colors hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent"
-                                @click="hideDock()" aria-label="Cerrar">
+                                @click="minimizeToMini()" aria-label="Minimizar reproductor" title="Volver al minirreproductor">
                                 <span class="text-xs leading-none">✕</span>
                             </button>
                         </div>
@@ -865,22 +866,7 @@
             </div>
         </div>
 
-        {{-- Floating "Escuchar en Vivo" Button --}}
-        <button type="button"
-            x-cloak
-            x-show="!dockVisible"
-            x-transition:enter="transition-all duration-300 ease-out" x-transition:enter-start="translate-y-10 opacity-0 scale-90" x-transition:enter-end="translate-y-0 opacity-100 scale-100"
-            x-transition:leave="transition-all duration-200 ease-in"  x-transition:leave-start="translate-y-0 opacity-100 scale-100"  x-transition:leave-end="translate-y-10 opacity-0 scale-90"
-            @click="startLiveFromFAB()"
-            class="fixed bottom-6 right-6 z-[95] flex items-center gap-2 px-3.5 py-2 rounded-sm border border-lucille-accent/80 bg-[#141417]/95 text-white shadow-[0_8px_24px_rgba(0,0,0,0.5)] hover:bg-lucille-accent transition-all duration-200 pointer-events-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-lucille-accent"
-            aria-label="Escuchar en vivo"
-        >
-            <span class="relative flex h-2 w-2">
-                <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-lucille-accent opacity-75"></span>
-                <span class="relative inline-flex rounded-full h-2 w-2 bg-lucille-accent"></span>
-            </span>
-            <span class="font-display text-[10px] uppercase tracking-[.14em] font-medium">Escuchar en Vivo</span>
-        </button>
+        @include('components.radio.mini-player')
 
         <template x-if="bandWindowOpen">
         <section
@@ -1155,8 +1141,8 @@
             <header class="radio-player-head radio-player-head--dock">
                 <div>
                     <div class="radio-player-kicker" x-text="track.is_live ? 'EN VIVO AHORA' : 'ON DEMAND'"></div>
-                    <h2 class="radio-player-title" x-text="track.title || defaultTitle"></h2>
-                    <p class="radio-player-subtitle" x-text="track.artist || defaultArtist"></p>
+                    <h2 class="radio-player-title" x-text="tituloVisible || defaultTitle"></h2>
+                    <p class="radio-player-subtitle" x-text="subtituloVisible || defaultArtist"></p>
                     <small x-text="listeners > 0 ? `${listeners} oyentes` : 'Sin oyentes'"></small>
                 </div>
                 <div class="radio-player-head-actions radio-player-head-actions--dock">
@@ -1178,8 +1164,8 @@
                         <div class="radio-player-now-copy radio-player-now-copy--dock player-expanded-copy">
                             <span class="player-expanded-accent-line" aria-hidden="true"></span>
                             <span class="radio-player-live-pill" :class="{ 'is-live': track.is_live }" x-text="track.is_live ? 'LIVE' : 'PLAYBACK'"></span>
-                            <h3 x-text="track.title || defaultTitle"></h3>
-                            <p x-text="track.artist || defaultArtist"></p>
+                            <h3 x-text="tituloVisible || defaultTitle"></h3>
+                            <p x-text="subtituloVisible || defaultArtist"></p>
                             <small x-show="track.program_name" x-text="track.program_name"></small>
                             <small x-show="!track.program_name && nextProgram" x-text="nextProgram ? ('Próximo: ' + (nextProgram.name || '') + (nextProgram.schedule_time ? ' a las ' + nextProgram.schedule_time : '')) : ''"></small>
                             <small x-text="listeners > 0 ? `${listeners} oyentes` : ''"></small>

@@ -8,7 +8,6 @@ use App\Models\Notice;
 use App\Support\PublicMediaUrl;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
@@ -113,19 +112,21 @@ final class HeadlineTickerService
             return collect();
         }
 
-        return DB::table('posts')
+        $query = \App\Models\Post::query()
             ->where('status', 'published')
             ->whereNotNull('published_at')
             ->where('published_at', '<=', now())
-            ->latest('published_at')
-            ->orderByDesc('id')
-            ->limit(4)
-            ->get()
+            ->where(function ($q): void {
+                $q->whereNull('categories')->orWhere('categories', 'not like', '%Hoy en el Rock%');
+            })
+            ->whereDoesntHave('taxonomies', fn ($q) => $q->where('name', 'Hoy en el Rock'));
+
+        return app(HomeNewsSelector::class)->select($query, 'ticker', 4)
             ->map(function (object $post): array {
                 $publishedAt = ! empty($post->published_at)
                     ? Carbon::parse((string) $post->published_at)
                     : null;
-                $summary = $this->summaryFromContent($post->content ?? '');
+                $summary = $this->summaryFromContent((string) $post->getRawOriginal('content'));
 
                 return [
                     'label' => 'NEWS',

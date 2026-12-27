@@ -186,15 +186,15 @@
 
     <!-- Structured Data (Schema.org) -->
     <script type="application/ld+json">
-    {
-        "@@context": "https://schema.org",
-        "@@type": "RadioStation",
-        "name": "Seven Rock Radio",
-        "url": "{{ config('app.url') }}",
-        "logo": "{{ $logoUrl }}",
-        "description": "{{ $finalDescription }}",
-        "genre": ["Rock", "Metal", "Hard Rock"]
-    }
+    {!! json_encode([
+        '@context' => 'https://schema.org',
+        '@type' => 'RadioStation',
+        'name' => 'Seven Rock Radio',
+        'url' => config('app.url'),
+        'logo' => $logoUrl,
+        'description' => $finalDescription,
+        'genre' => ['Rock', 'Metal', 'Hard Rock'],
+    ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}
     </script>
     @stack('jsonld')
 
@@ -420,9 +420,9 @@
             <div class="space-y-2 text-left flex-1">
                 <div class="flex items-center gap-3">
                     <svg class="h-4 w-4 shrink-0 text-[#9aa7b1]" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3a9 9 0 1 0 9 9 3.4 3.4 0 0 1-4.2-3.3A3.4 3.4 0 0 1 12 3Z"/><circle cx="9.2" cy="10" r=".85" fill="currentColor" stroke="none"/><circle cx="13.2" cy="14" r=".85" fill="currentColor" stroke="none"/><circle cx="8.6" cy="15.2" r=".85" fill="currentColor" stroke="none"/></svg>
-                    <h4 class="font-display text-xs sm:text-sm uppercase tracking-[.12em] text-white md:text-base">
+                    <h2 class="font-display text-xs sm:text-sm uppercase tracking-[.12em] text-white md:text-base">
                         Los banners de cookies pueden ser molestos, pero...
-                    </h4>
+                    </h2>
                 </div>
                 <p class="text-[10px] sm:text-[11px] leading-snug text-[#9aa7b1] md:text-xs md:leading-relaxed">
                     En Seven Rock Radio usamos cookies para analizar nuestro tráfico, saber cuántos metaleros y rockeros nos sintonizan, y asegurarnos de que la plataforma y la transmisión funcionen al máximo nivel. Puedes leer más detalladamente en nuestra <a href="{{ route('privacy-policy') }}" class="text-lucille-accent hover:underline">Política de Privacidad</a>.
